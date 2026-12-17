@@ -82,8 +82,8 @@ function draftFmt(draft) {
     return H.number(draft, {suffix: '<ms>air</ms>', html: true});
 }
 
-function draftwkgFmt(draft, weight) {
-    return weight ? H.number(draftwkg, {precision: 1, suffix: '<ms>air</ms>', html: true}) : draftFmt(draft);
+function draftwkgFmt(wkg) {
+    return H.number(wkg, {precision: 1, suffix: '<ms>air</ms>', html: true});
 }
 
 function wbalFmt(wbal) {
@@ -481,10 +481,12 @@ function renderGroups(groups) {
         return;
     }
     let centerIdx = groups.findIndex(x => x.watching);
-    
-    const groupCenterIdx = groups.findIndex(x => x.watching);
-    const athleteIndex = groups[groupCenterIdx].athletes.findIndex(x => x.watching);
-    const watchingteam = groups[groupCenterIdx].athletes[athleteIndex].athlete.team ?? NaN;
+    const groupCenterIdx = centerIdx;
+    if (groupCenterIdx < 0) {
+        return;
+    }
+    const watchingAthlete = groups[groupCenterIdx].athletes.find(x => x.watching);
+    const watchingteam = watchingAthlete?.athlete?.team ?? NaN;
 
     const ahead = Math.max(0, centerIdx - (settings.maxAhead || 3));
     const end = Math.min(groups.length, centerIdx + (settings.maxBehind || 3) + 1);
@@ -558,7 +560,6 @@ function renderGroups(groups) {
             }
             if (group.athletes[0].athlete.team == watchingteam) {
                 team = watchingteam;
-                //if(group.athletes[0].athlete.avatar) leftAvatars.push(`<img src="${group.athletes[0].athlete.avatar}"/>`);
             }
         } else {
             label = H.number(group.athletes.length);
@@ -571,10 +572,7 @@ function renderGroups(groups) {
                     weight = x.athlete && x.athlete.weight;
                 }
                 // check if in group is a teammate
-               // console.log(x);
-                x.athlete ??= {};
-                //console.log(x.athlete.team ?? null);
-                if ((x.athlete.team ?? null) == watchingteam) {
+                if (x.athlete && x.athlete.team != null && x.athlete.team === watchingteam) {
                     team = watchingteam;
                 }
             }

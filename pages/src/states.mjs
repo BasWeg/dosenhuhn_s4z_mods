@@ -1,5 +1,6 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
+import { getCourseInfo, scaledAltitude, computeGradient, createSlopeAverager } from './slope.mjs';
 
 
 const doc = document.documentElement;
@@ -33,23 +34,6 @@ common.settingsStore.setDefault({
     smoothCount: 3,
     grad_precision: 0
 });
-
-const worldCourseDescs = [
-    // CourseId is offered by api
-    {worldId: 1 , courseId: 6 , name:'Watopia'       , nicename: 'Watopia'        , scaling: 0.5, isPD4: true }, 
-    {worldId: 2 , courseId: 2 , name:'Richmond'      , nicename: 'Richmond'       , scaling: 1, isPD4: true },
-    {worldId: 3 , courseId: 7 , name:'London'        , nicename: 'London'         , scaling: 1, isPD4: true },  
-    {worldId: 4 , courseId: 8 , name:'NewYork'       , nicename: 'New York'       , scaling: 0.75, isPD4: true}, 
-    {worldId: 5 , courseId: 9 , name:'Innsbruck'     , nicename: 'Innsbruck'      , scaling: 1, isPD4: true },  
-    {worldId: 6 , courseId: 10, name:'Bologna'       , nicename: 'Bologna'        , scaling: 1, isPD4: true },
-    {worldId: 7 , courseId: 11, name:'Yorkshire'     , nicename: 'Yorkshire'      , scaling: 1, isPD4: true }, 
-    {worldId: 8 , courseId: 12, name:'CritCity'      , nicename: 'Crit City'      , scaling: 1, isPD4: true }, 
-    {worldId: 9 , courseId: 13, name:'MakuriIslands' , nicename: 'Makuri Islands' , scaling: 1, isPD4: true },
-    {worldId: 10, courseId: 14, name:'France'        , nicename: 'France'         , scaling: 1, isPD4: true }, 
-    {worldId: 11, courseId: 15, name:'Paris'         , nicename: 'Paris'          , scaling: 0.5, isPD4: true }, 
-    {worldId: 12, courseId: 16, name:'GravelMountain', nicename: 'Gravel Mountain', scaling: 0.5, isPD4: true }, 
-    {worldId: 13, courseId: 17, name:'Scotland'      , nicename: 'Scotland'       , scaling: 0.5, isPD4: true }, 
-];
 
 var grad_precision = 0;
 const unit = x => `<abbr class="unit">${x}</abbr>`;
@@ -96,6 +80,7 @@ export async function main() {
     common.initInteractionListeners();
     let settings = common.settingsStore.get();
     let smoothCount = common.settingsStore.get('smoothCount') || 3;
+    const slopeAverager = createSlopeAverager(smoothCount);
     grad_precision = common.settingsStore.get('grad_precision') || 0;
     if (document.getElementById('act_grd') || false)
     {
@@ -131,6 +116,7 @@ export async function main() {
         }
         if (changed.has('smoothCount')) {
             smoothCount = changed.get('smoothCount');
+            slopeAverager.setSize(smoothCount);
         }
         if (changed.has('grad_precision')) {   
             grad_precision = changed.get('grad_precision');
@@ -159,78 +145,41 @@ export async function main() {
     // let lastRefresh = 0;
     let athleteId;
 
-    //let distance = null;
     let altitude = null;
     let gradient = 0;
-    let gradient_arr = [0];
-    let speed_arr = [0];
-    let worldtime_old;
+    let worldtime_old = null;
     common.subscribe('athlete/watching', watching => {
         if (watching.athleteId !== athleteId) {
             athleteId = watching.athleteId;
-            gradient_arr = [0];
-            speed_arr = [0];
-           // distance = null;
+            slopeAverager.reset();
             altitude = null;
-            worldtime_old = 0;
+            worldtime_old = null;
         }
-        
-        const scaling = worldCourseDescs.find(a=>a.courseId==watching.state.courseId).scaling || 1;
-        const isPD4 = worldCourseDescs.find(a=>a.courseId==watching.state.courseId).isPD4 ??  false;
-        const rawZ = watching.state.z != null ? watching.state.z : watching.state.altitude
-        const altitude_new =  rawZ * scaling;  //  - 9000
-        const draft = watching.state.draft ?? 0; 
-        //const distance_new = watching.state.eventDistance;
+
+        const { scaling, isPD4 } = getCourseInfo(watching.state.courseId);
+        const altitude_new = scaledAltitude(watching.state, scaling);
+        const draft = watching.state.draft ?? 0;
         const worldtime_new = watching.state.worldTime;
-        //console.log(watching.state);
-        
-        if (!worldtime_old)
+
+        if (worldtime_old == null)
         {
             worldtime_old = worldtime_new;
         }
-        //console.log("course: " + watching.state.courseId);
-        if (!altitude)
+        if (altitude == null)
         {
             gradient = 0;
-           // distance = 0;
             altitude = altitude_new;
         }
         const distance_new = watching.state.speed * (worldtime_new-worldtime_old)/60/60;
-        //console.log(distance_new);
-        // if (Math.abs(distance_new - distance) > 500)
-        // {
-        //     gradient = 0;
-        //     distance = distance_new;
-        //     altitude = altitude_new;
-        // }
-        // else if (Math.abs(distance_new - distance) > 0)
-        // {
-        //     gradient = ((altitude_new - altitude) / Math.abs(distance_new - distance));
-        //     gradient_arr.push(gradient);
-        //     speed_arr.push(watching.state.speed);
-        //     distance = distance_new
-        //     altitude = altitude_new;
-        // }
         if (distance_new > 0)
         {
-            gradient = ((altitude_new - altitude) / distance_new);
-            gradient_arr.push(gradient);
-            speed_arr.push(watching.state.speed);
-            //distance = distance_new
+            gradient = computeGradient(altitude_new - altitude, distance_new);
+            slopeAverager.push(gradient, watching.state.speed);
             altitude = altitude_new;
-        }        
-        //console.log(smoothCount);
-        while (gradient_arr.length > smoothCount)
-        {
-            gradient_arr.shift();
-            speed_arr.shift();
         }
-        //console.log(watching.state.worldTime-worldtime_old);
-
-        worldtime_old = watching.state.worldTime;
-        //console.log(gradient_arr);
-        const gradient_average = gradient_arr.reduce((a, b) => a + b, 0) / gradient_arr.length;
-        const speed_average = speed_arr.reduce((a, b) => a + b, 0) / speed_arr.length;
+        worldtime_old = worldtime_new;
+        const gradient_average = slopeAverager.gradient;
+        const speed_average = slopeAverager.speed;
 
         if(page == 'states'){ 
             document.getElementById('act_speed').innerHTML = spd(watching.state.speed,watching);

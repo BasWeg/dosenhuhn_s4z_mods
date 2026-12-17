@@ -36,17 +36,15 @@ async function myFunction() {
   function generateTable(data) {
     const table = document.querySelector('#content table');
     const tbody = table.querySelector('tbody');
-    tbody.innerHTML = '';
     let _html='';
     let idx = 0;
-    //style="text-align: center; width: 50px;"
-    //style="text-align: center; width: 100px;"
     for (const element of data) {
-        _html += `<tr><td >${++idx}</td>`
-        Object.values(element).forEach(val => {
-        _html += `<td >${val}</td>`;
-      });
-      _html += '</tr>'
+        const cls = element.Fallback ? ' class="fallback" title="Fallback-Wert (20000 J / 200 W) - wird beim Update uebersprungen"' : '';
+        _html += `<tr${cls}><td>${++idx}</td>` +
+            `<td>${element.athleteId}</td>` +
+            `<td>${element.Wbal}</td>` +
+            `<td>${element.CP}</td>` +
+            `<td>${element.Source}</td></tr>`;
     }
     tbody.innerHTML = _html;
   }
@@ -54,11 +52,28 @@ async function myFunction() {
 // Ermittelt CP und W' aus rider.power. Bevorzugt vollstaendige API-Werte (CP/AWC),
 // sonst Morton-3P-Schaetzung aus der Best-Effort-Kurve (w30..w1200).
 function resolveFromPower(power) {
-    const { cp, awc, source } = resolveCpAndAwc(power);
+    return resolveCpAndAwc(power);
+}
+
+// Baut einen Queue-Eintrag. Fallback = mindestens ein Wert fehlt und wurde mit
+// Default (20000 J / 200 W) aufgefuellt; solche Eintraege werden nicht geschrieben.
+function makeAthleteEntry(athleteId, {wPrime, cp, power, source}={}) {
+    const resolved = resolveFromPower(power);
+    const haveWPrime = wPrime != null || resolved.awc != null;
+    const haveCp = cp != null || resolved.cp != null;
+    const awc = wPrime != null ? wPrime : resolved.awc;
+    const cpW = cp != null ? cp : resolved.cp;
+    const isExplicit = wPrime != null || cp != null;
+    let src = source;
+    if (!src) {
+        src = isExplicit ? 'json' : (resolved.source === 'none' ? 'default' : resolved.source);
+    }
     return {
+        athleteId,
         Wbal: Math.round(awc ?? 20000),
-        CP: Math.round(cp ?? 200),
-        Source: source === 'none' ? 'default' : source,
+        CP: Math.round(cpW ?? 200),
+        Source: src,
+        Fallback: !(haveWPrime && haveCp),
     };
 }
 
@@ -78,14 +93,11 @@ async function processFiles(e) {
         try
         {
             for (let rider of json_content){
-                const power = resolveFromPower(rider.power);
-                const hasExplicit = rider.wPrime != null || rider.cp != null;
-                iqueue.push({
-                    athleteId:rider.athleteId,
-                    Wbal:Math.round(rider.wPrime ?? power.Wbal),
-                    CP:Math.round(rider.cp ?? power.CP),
-                    Source:hasExplicit ? 'json' : power.Source
-                });
+                iqueue.push(makeAthleteEntry(rider.athleteId, {
+                    wPrime: rider.wPrime,
+                    cp: rider.cp,
+                    power: rider.power
+                }));
             }
         }
         catch 
@@ -129,7 +141,7 @@ async function doFetchTeamData(team){
         console.log(tname);
         for (let rider of myjson.riders){
             //document.getElementById("demo").innerHTML = "Fetching: " + rider?.riderId + " - " + rider?.name + " - WBAL:" + Math.round(rider?.power?.AWC ?? 20000);
-            iqueue.push({athleteId:rider?.riderId, ...resolveFromPower(rider?.power)});
+            iqueue.push(makeAthleteEntry(rider?.riderId, {power: rider?.power}));
         }
         document.getElementById("update_btn").style = "visibility:visible";
         document.getElementById("fetch_descr").textContent = tname;
@@ -187,7 +199,7 @@ async function doFetchEventData(event){
             //console.log(tname);
             for (let rider of pen.riders){
                 //document.getElementById("demo").innerHTML = "Fetching: " + rider?.riderId + " - " + rider?.name + " - WBAL:" + Math.round(rider?.power?.AWC ?? 20000);
-                iqueue.push({athleteId:rider?.riderId, ...resolveFromPower(rider?.power)});
+                iqueue.push(makeAthleteEntry(rider?.riderId, {power: rider?.power}));
             }
         } 
         document.getElementById("update_btn").style = "visibility:visible";
@@ -224,7 +236,7 @@ var headers = new Headers({
     if (myjson?.type){ 
     // eslint-disable-next-line no-prototype-builtins
                 //document.getElementById("demo").innerHTML = "Fetching: " + rider?.riderId + " - " + rider?.name + " - WBAL:" + Math.round(rider?.power?.AWC ?? 20000);
-        iqueue.push({athleteId:zwiftid, Wbal:Math.round(myjson?.wPrime ?? 20000), CP:Math.round(myjson?.ftp ?? 200), Source:'intervals'});
+        iqueue.push(makeAthleteEntry(zwiftid, {wPrime: myjson?.wPrime, cp: myjson?.ftp, source: 'intervals'}));
         document.getElementById("update_btn").style = "visibility:visible";
         document.getElementById("fetch_descr").textContent = `FTP: ${myjson?.ftp} - WPrime: ${myjson?.wPrime} `;
         generateTable(iqueue);
@@ -247,35 +259,41 @@ var headers = new Headers({
 } 
 
 export async function doWbalCPUpdate(){
-    document.getElementById("demo").innerHTML = queue.length + " entries";
+    const demo = document.getElementById("demo");
+    demo.innerHTML = queue.length + " entries";
     console.log("----- UPDATE -----");
-    Promise.all(queue).then(whatevs => {
-         //console.log(whatevs);
-        for (let athlete of whatevs){
-            if (athlete){
-               
-               let params = [athlete.athleteId,{wPrime:athlete.Wbal, cp:athlete.CP}];
-            //    console.log(JSON.stringify(params));
-               document.getElementById("demo").innerHTML = "Updating: " + JSON.stringify(params);
-               common.rpc.updateAthlete(athlete.athleteId, {wPrime:athlete.Wbal, cp:athlete.CP});
-            } else {
-                document.getElementById("demo").innerHTML = "API FAILED!"
-                console.warn("Failed wbal lookup");
-                return;
-            }
+    let updated = 0;
+    const failed = [];
+    const skipped = [];
+    for (const [idx, athlete] of queue.entries()){
+        if (!athlete) {
+            continue;
         }
-        document.getElementById("demo").innerHTML = "Updating done";
-        document.getElementById("update_btn").style = "visibility:hidden";
+        if (athlete.Fallback) {
+            skipped.push(athlete.athleteId);
+            continue;
+        }
+        demo.innerHTML = `Updating (${idx + 1}/${queue.length}): ${athlete.athleteId} - W' ${athlete.Wbal} J, CP ${athlete.CP} W`;
+        try {
+            await common.rpc.updateAthlete(athlete.athleteId, {wPrime: athlete.Wbal, cp: athlete.CP});
+            updated++;
+        } catch (e) {
+            console.warn("Failed wbal/cp update", athlete.athleteId, e);
+            failed.push(athlete.athleteId);
+        }
+    }
+    demo.innerHTML = `Updated ${updated}/${queue.length}` +
+        (failed.length ? ` - failed: ${failed.join(', ')}` : '') +
+        (skipped.length ? ` - skipped (fallback): ${skipped.length}` : '');
+    document.getElementById("update_btn").style = "visibility:hidden";
 
-        if (type == "wbal_tupdate")
-        {
-            // store team id
-            //console.log('wbal_tupdate ',teamid);
-            common.settingsStore.set('wbal_zrapi',zrapi);
-            common.settingsStore.set('wbal_team_id',teamid);
-        } 
-
-    })
+    if (type == "wbal_tupdate")
+    {
+        // store team id
+        //console.log('wbal_tupdate ',teamid);
+        common.settingsStore.set('wbal_zrapi',zrapi);
+        common.settingsStore.set('wbal_team_id',teamid);
+    }
 }
 
 

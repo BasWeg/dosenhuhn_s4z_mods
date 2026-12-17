@@ -37,6 +37,9 @@ This window will fetch the wprime and cp data for either
   }
 ]
 ```
+Alternative: instead of `wPrime`/`cp` you can provide a `power` object (`w30, w60, w120, w300, w1200`), from which CP/W' are estimated (Morton 3P).
+
+The same estimation is used for ZR.app riders when the API omits CP/AWC. The `Source` column shows where the values come from (`api`, `morton3p`, `partial`, `default`, `json`, `intervals`). Rows marked `default` or `partial` use fallback values (20000 J / 200 W), are highlighted and skipped during the update.
 
 #### groups
 The groups mod shows the team badge from the watched rider and teammates left of the bubbles. In zoomed view it will always show as first line <power> or <power/kg> and draft. For the second line it is possible to choose wBal.

@@ -1,5 +1,6 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
+import { getCourseInfo, scaledAltitude, computeGradient, createSlopeAverager } from './slope.mjs';
 //import * as echarts from '/pages/deps/src/echarts.mjs';
 const [echarts, theme] = await Promise.all([
     import('/pages/deps/src/echarts.mjs'),
@@ -414,17 +415,16 @@ export async function main() {
 
     let colors;
     let powerZones;
-    let distance = null;
-    let altitude = null;
-    let incline = 0;
-    let incline_avg = 0;
-    const incline_array = [0,0,0,0];
+    let prevDistance = null;
+    let prevAltitude = null;
+    const slopeAverager = createSlopeAverager(4);
 
     common.subscribe('athlete/watching', watching => {
         if (watching.athleteId !== athleteId) {
             athleteId = watching.athleteId;
-            distance = null;
-            altitude = null;
+            prevDistance = null;
+            prevAltitude = null;
+            slopeAverager.reset();
             colors = null;
             powerZones = null;
             //console.log(watching);
@@ -439,24 +439,26 @@ export async function main() {
       //  console.log(powerZones);
       //  sport = watching.state.sport || 'cycling';
         //console.log(watching);
-        const altitude_new = (watching.state.altitude - 9000) / 2;
-        if (!distance || ! altitude)
+        const { scaling } = getCourseInfo(watching.state.courseId);
+        const altitude_new = scaledAltitude(watching.state, scaling);
+        const distance_new = watching.state.distance;
+        if (prevDistance == null || prevAltitude == null || distance_new < prevDistance)
         {
-            distance = watching.state.distance;
-            altitude = altitude_new;
+            prevDistance = distance_new;
+            prevAltitude = altitude_new;
         }
         else
         {
-            incline = ((altitude_new - altitude) / (watching.state.distance - distance));
-            distance = watching.state.distance;
-            altitude = altitude_new;      
+            const distanceDelta = distance_new - prevDistance;
+            if (distanceDelta > 0)
+            {
+                const incline = computeGradient(altitude_new - prevAltitude, distanceDelta);
+                slopeAverager.push(incline, watching.state.speed);
+            }
+            prevDistance = distance_new;
+            prevAltitude = altitude_new;
         }
-        incline_array.push(incline);
-        if (incline_array.length > 4)
-        {
-            incline_array.shift();
-        }
-        incline_avg = Math.round(incline_array.reduce((total, current) => total + current) / incline_array.length);
+        const incline_avg = slopeAverager.gradient;
         //console.log(incline_avg);
         document.getElementById('1min_pwr').innerHTML = pwr(watching.stats.power.smooth[60]);
         document.getElementById('5min_pwr').innerHTML = pwr(watching.stats.power.smooth[300]);
