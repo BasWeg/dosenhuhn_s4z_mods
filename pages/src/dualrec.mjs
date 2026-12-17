@@ -301,8 +301,25 @@ export function summarizeRecording(recording) {
             paired++;
         }
     }
+    const distances = samples.map(s => s.distance).filter(v => v !== null && Number.isFinite(v));
+    const distanceM = distances.length ? Math.round(distances[distances.length - 1] * 10) / 10 : null;
+    let elevationGain = 0;
+    let hasAltitude = false;
+    let prevAltitude = null;
+    for (const sample of samples) {
+        const alt = sample.altitude;
+        if (alt !== null && Number.isFinite(alt)) {
+            hasAltitude = true;
+            if (prevAltitude !== null && alt > prevAltitude) {
+                elevationGain += alt - prevAltitude;
+            }
+            prevAltitude = alt;
+        }
+    }
     return {
         seconds: samples.length,
+        distanceM,
+        elevationGainM: hasAltitude ? Math.round(elevationGain) : null,
         pedal: {
             power: averageNumbers(pedal),
             best: bestEfforts(pedal),
@@ -325,7 +342,7 @@ export function summarizeRecording(recording) {
 
 export function recordingToCsv(recording) {
     const lines = [
-        't,pedal_power_w,pedal_cadence_rpm,balance_left_pct,zwift_power_w,zwift_heart_rate_bpm,zwift_cadence_rpm,speed_ms',
+        't,pedal_power_w,pedal_cadence_rpm,balance_left_pct,zwift_power_w,zwift_heart_rate_bpm,zwift_cadence_rpm,speed_ms,altitude_m,distance_m',
     ];
     for (const sample of recording.samples) {
         lines.push([
@@ -337,6 +354,8 @@ export function recordingToCsv(recording) {
             sample.zwiftHeartRate ?? '',
             sample.zwiftCadence ?? '',
             sample.speed ?? '',
+            sample.altitude ?? '',
+            sample.distance ?? '',
         ].join(','));
     }
     return `${lines.join('\n')}\n`;
@@ -540,6 +559,11 @@ export class DualRecorder {
         this.lastReadingAt = null;
         this.lastPedalPowerAt = null;
         this.zwift = null;
+        this.altitude = null;
+        this.lastRawDistance = null;
+        this.lastSpeedAt = null;
+        this.distanceM = 0;
+        this.distanceValid = false;
 
         this.lastSampleSecond = 0;
         this.lastSavedAt = 0;
@@ -654,6 +678,25 @@ export class DualRecorder {
         if (Number.isFinite(data.heartrate)) this.zwiftHeartRate = {value: data.heartrate, at};
         if (Number.isFinite(data.cadence)) this.zwiftCadence = {value: data.cadence, at};
         if (Number.isFinite(data.speed)) this.speed = {value: data.speed, at};
+        if (Number.isFinite(data.altitude)) this.altitude = {value: data.altitude, at};
+        if (Number.isFinite(data.distance)) {
+            // state.distance ist die Session-Distanz; Delta aufsummieren, damit die
+            // Aufnahme auch bei Sauce-Resets (z. B. Event-Start) monoton bleibt.
+            if (this.lastRawDistance !== null && data.distance >= this.lastRawDistance) {
+                this.distanceM += data.distance - this.lastRawDistance;
+            }
+            this.lastRawDistance = data.distance;
+            this.distanceValid = true;
+            this.lastSpeedAt = at;
+        } else if (Number.isFinite(data.speed)) {
+            // Fallback ohne Distanzstrom: ueber die Zeit integrieren.
+            if (this.lastSpeedAt !== null) {
+                const dt = (at - this.lastSpeedAt) / 1000;
+                if (dt > 0 && dt < 5) this.distanceM += data.speed * dt;
+            }
+            this.lastSpeedAt = at;
+            this.distanceValid = true;
+        }
         if (data.athleteId != null || data.name) {
             this.zwift = {athleteId: data.athleteId ?? this.zwift?.athleteId ?? null,
                 name: data.name ?? this.zwift?.name ?? null};
@@ -681,6 +724,8 @@ export class DualRecorder {
         this.lastSavedAt = now;
         this.lastSampleSecond = 0;
         this.lastPedalPowerAt = null;
+        this.distanceM = 0;
+        this.distanceValid = false;
         this.history = [];
 
         this.recording = {
@@ -819,6 +864,8 @@ export class DualRecorder {
             zwiftHeartRate: fresh(this.zwiftHeartRate, 5000) ? this.zwiftHeartRate.value : null,
             zwiftCadence: fresh(this.zwiftCadence, 5000) ? this.zwiftCadence.value : null,
             speed: fresh(this.speed, 5000) ? this.speed.value : null,
+            altitude: fresh(this.altitude, 5000) ? this.altitude.value : null,
+            distance: this.distanceValid ? Math.round(this.distanceM * 10) / 10 : null,
         });
     }
 
@@ -916,6 +963,7 @@ export class DualRecorder {
             delta: this.delta,
             heartRate: this.heartRate,
             zwiftCadence: this.zwiftCadenceLive,
+            distanceM: this.distanceValid ? Math.round(this.distanceM * 10) / 10 : null,
             history: this.history.slice(),
             sampleCount: this.sampleCount,
             recording: this.recording ? {

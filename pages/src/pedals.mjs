@@ -50,6 +50,7 @@ let wakeLock = null;
 let externalUrl = null;
 let liveChart = null;
 let recordingChart = null;
+let elevationChart = null;
 const LIVE_WINDOW_S = 60;
 let liveChartLast = 0;
 let armed = false;
@@ -57,6 +58,7 @@ let armed = false;
 function resizeCharts() {
     liveChart?.resize();
     recordingChart?.resize();
+    elevationChart?.resize();
 }
 
 function currentSettings() {
@@ -224,6 +226,8 @@ function feedZwift(source, athleteData) {
         heartrate: athleteData.state?.heartrate,
         cadence: athleteData.state?.cadence,
         speed: athleteData.state?.speed,
+        altitude: athleteData.state?.altitude,
+        distance: athleteData.state?.distance,
     });
 }
 
@@ -293,12 +297,18 @@ function showRecordingChart(recording) {
             trigger: 'axis',
             formatter: params => {
                 if (!params || !params.length) return '';
+                const index = params[0].dataIndex;
+                const sample = samples[index] || {};
                 const lines = [`t = ${fmtClock(Number(params[0].axisValue))}`];
                 for (const p of params) {
                     const unit = p.seriesName.includes('Balance') ? ' %' : ' W';
                     lines.push(`${p.marker}${p.seriesName}: ` +
                         `${p.value == null ? '-' : Math.round(p.value * 10) / 10 + unit}`);
                 }
+                const info = [];
+                if (sample.distance != null) info.push(`${(sample.distance / 1000).toFixed(2)} km`);
+                if (sample.altitude != null) info.push(`${Math.round(sample.altitude)} m alt`);
+                if (info.length) lines.push(info.join(' · '));
                 return lines.join('<br>');
             },
         },
@@ -327,7 +337,65 @@ function showRecordingChart(recording) {
                 data: balance, color: '#81c784', lineStyle: {type: 'dashed', width: 1}},
         ],
     }, {notMerge: true});
-    requestAnimationFrame(() => recordingChart.resize());
+    updateElevationChart(samples);
+    requestAnimationFrame(() => {
+        recordingChart.resize();
+        elevationChart?.resize();
+    });
+}
+
+function updateElevationChart(samples) {
+    const wrap = byId('elevationPanel');
+    const points = samples
+        .filter(s => s.distance != null && s.altitude != null &&
+            Number.isFinite(s.distance) && Number.isFinite(s.altitude))
+        .map(s => [Math.round(s.distance / 10) / 100, Math.round(s.altitude * 10) / 10]);
+    if (points.length < 2) {
+        wrap.style.display = 'none';
+        return;
+    }
+    wrap.style.display = '';
+    if (!elevationChart) {
+        elevationChart = echarts.init(byId('elevationChart'), 'sauce', {renderer: 'svg'});
+    }
+    const altitudes = points.map(p => p[1]);
+    const minAlt = Math.floor(Math.min(...altitudes) - 5);
+    const maxAlt = Math.ceil(Math.max(...altitudes) + 5);
+    elevationChart.setOption({
+        animation: false,
+        grid: {left: 46, right: 14, top: 10, bottom: 22},
+        tooltip: {
+            trigger: 'axis',
+            formatter: params => {
+                if (!params || !params.length) return '';
+                const [km, alt] = params[0].value;
+                return `${Number(km).toFixed(2)} km · ${Math.round(alt)} m`;
+            },
+        },
+        xAxis: {
+            type: 'value',
+            min: 0,
+            max: Math.max(points[points.length - 1][0], 0.1),
+            splitLine: {show: false},
+            axisLabel: {formatter: v => `${Number(v).toFixed(1)}`, fontSize: 11},
+        },
+        yAxis: {
+            type: 'value',
+            min: minAlt,
+            max: maxAlt,
+            splitNumber: 2,
+            axisLabel: {formatter: v => `${Math.round(v)}`, fontSize: 11},
+        },
+        series: [{
+            name: 'Altitude',
+            type: 'line',
+            showSymbol: false,
+            data: points,
+            color: '#9ccc65',
+            lineStyle: {width: 1.5},
+            areaStyle: {opacity: 0.25},
+        }],
+    }, {notMerge: true});
 }
 
 /** URL der Seite im System-Browser (localhost = sicherer Kontext fuer Web Bluetooth). */
@@ -437,6 +505,12 @@ function summaryText(summary) {
     lines.push(`Best pedals: ${bestLine(summary.pedal?.best)}`);
     lines.push(`Best Zwift: ${bestLine(summary.zwift?.best)}`);
     const extra = [];
+    if (summary.distanceM != null) {
+        extra.push(`Distance ${(summary.distanceM / 1000).toFixed(2)} km`);
+    }
+    if (summary.elevationGainM != null) {
+        extra.push(`Elevation gain +${summary.elevationGainM} m`);
+    }
     if (summary.balanceLeft != null) {
         extra.push(`Balance ${summary.balanceLeft}% / ${summary.balanceRight}%`);
     }
@@ -559,7 +633,7 @@ function render(snap = recorder.snapshot()) {
     setHTML(byId('pedalAvg'), fmtPower(snap.average));
     setHTML(byId('zwiftAvg'), fmtPower(snap.zwiftAverage));
     setHTML(byId('zwiftHr'), snap.heartRate == null ? '-' : `${Math.round(snap.heartRate)}<small>bpm</small>`);
-    setText(byId('sampleCount'), String(snap.sampleCount));
+    setHTML(byId('liveDistance'), snap.distanceM == null ? '-' : `${(snap.distanceM / 1000).toFixed(2)}<small>km</small>`);
     setText(byId('recElapsed'), fmtClock(snap.elapsedS));
 
     // Balance
@@ -647,6 +721,7 @@ async function refreshRecordings() {
         if (s?.pedal?.power != null) meta.push(`Ø pedal ${s.pedal.power} W`);
         if (s?.zwift?.power != null) meta.push(`Ø Zwift ${s.zwift.power} W`);
         if (s?.meanDelta != null) meta.push(`Δ ${s.meanDelta > 0 ? '+' : ''}${s.meanDelta} W`);
+        if (s?.distanceM != null) meta.push(`${(s.distanceM / 1000).toFixed(2)} km`);
         if (s?.balanceLeft != null) meta.push(`L/R ${s.balanceLeft}/${s.balanceRight}`);
         return `<div class="rec-item" data-id="${common.sanitizeAttr(item.id)}">
             <div class="rec-name">${common.sanitize(item.name || '-')}</div>

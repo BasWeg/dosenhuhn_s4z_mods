@@ -265,6 +265,9 @@
             .chart.recording {
                 height: 200px;
             }
+            .chart.elevation {
+                height: 96px;
+            }
             .chart-header {
                 display: flex;
                 align-items: center;
@@ -350,8 +353,8 @@
                     <div class="value" id="zwiftHr">-</div>
                 </div>
                 <div class="cell">
-                    <div class="label">Samples</div>
-                    <div class="value" id="sampleCount">0</div>
+                    <div class="label">Distance</div>
+                    <div class="value" id="liveDistance">-</div>
                 </div>
                 <div class="cell">
                     <div class="label">Elapsed</div>
@@ -387,6 +390,12 @@
                     <span class="grow">Recording · <span id="recordingChartName"></span></span>
                 </div>
                 <div id="recordingChart" class="chart recording"></div>
+                <div id="elevationPanel" style="display:none">
+                    <div class="chart-header">
+                        <span class="grow">Elevation profile · distance / altitude</span>
+                    </div>
+                    <div id="elevationChart" class="chart elevation"></div>
+                </div>
                 <div id="recordingSummary" class="recording-summary"></div>
                 <div id="recordingChecks" class="checks-wrap"></div>
             </div>
