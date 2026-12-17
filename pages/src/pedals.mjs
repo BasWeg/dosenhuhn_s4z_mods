@@ -187,14 +187,21 @@ function render(snap = recorder.snapshot()) {
         } else if (window.isSecureContext === false) {
             setText(byId('browserHintText'),
                 `Web Bluetooth needs a secure context. ${location.origin} is HTTP on a LAN IP, `
-                + 'so the browser disables it. Open the localhost URL below on this PC, or add '
+                + 'so the browser disables it. Options: open the localhost URL below on this PC, '
+                + 'try the HTTPS URL (Sauce serves HTTPS on port+1, self-signed certificate), or add '
                 + `${location.origin} to chrome://flags/#unsafely-treat-insecure-origin-as-secure `
-                + 'and relaunch the browser (or serve HTTPS with a trusted certificate).');
+                + 'and relaunch the browser.');
             try {
                 const local = new URL(location.href);
                 if (local.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(local.hostname)) {
+                    const urls = [];
+                    const httpsUrl = new URL(location.href);
+                    httpsUrl.protocol = 'https:';
+                    if (httpsUrl.port) httpsUrl.port = String(Number(httpsUrl.port) + 1);
+                    urls.push(`HTTPS (port+1): ${httpsUrl.toString()}`);
                     local.hostname = 'localhost';
-                    setText(byId('browserHintUrl'), local.toString());
+                    urls.push(`localhost: ${local.toString()}`);
+                    setText(byId('browserHintUrl'), urls.join('\n'));
                 }
             } catch {
                 // ignore
