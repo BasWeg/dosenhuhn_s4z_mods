@@ -33,6 +33,7 @@ common.settingsStore.setDefault({
     hideHeader: false,
     labelAngle: 50,
     horizLTR: true,
+    subgroupUseCustomColors: false,
     subgroupColorA: '#d93826',
     subgroupColorB: '#44d926',
     subgroupColorC: '#19e6e6',
@@ -689,8 +690,9 @@ function setStyles() {
         doc.style.setProperty('--label-angle', settings.labelAngle);
     }
     const current = common.settingsStore.get();
+    const useCustomColors = !!current.subgroupUseCustomColors;
     for (const [key, cssVar] of SUBGROUP_COLOR_SETTINGS) {
-        const color = current[key];
+        const color = useCustomColors && current[key];
         if (color) {
             doc.style.setProperty(cssVar, color);
         } else {

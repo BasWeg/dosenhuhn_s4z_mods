@@ -160,25 +160,29 @@
 
                 <hr/>
                 <div class="title">Subgroup Colors</div>
+                <label title="Use your own colors for the subgroup ring. When unchecked the default colors are used.">
+                    <key>Use custom colors:</key>
+                    <input type="checkbox" name="subgroupUseCustomColors"/>
+                </label>
                 <label title="Color for category A in the ring around the group number">
                     <key>Category A:</key>
-                    <input type="color" name="subgroupColorA"/>
+                    <input type="color" name="subgroupColorA" value="#d93826" data-depends-on="subgroupUseCustomColors"/>
                 </label>
                 <label title="Color for category B in the ring around the group number">
                     <key>Category B:</key>
-                    <input type="color" name="subgroupColorB"/>
+                    <input type="color" name="subgroupColorB" value="#44d926" data-depends-on="subgroupUseCustomColors"/>
                 </label>
                 <label title="Color for category C in the ring around the group number">
                     <key>Category C:</key>
-                    <input type="color" name="subgroupColorC"/>
+                    <input type="color" name="subgroupColorC" value="#19e6e6" data-depends-on="subgroupUseCustomColors"/>
                 </label>
                 <label title="Color for category D in the ring around the group number">
                     <key>Category D:</key>
-                    <input type="color" name="subgroupColorD"/>
+                    <input type="color" name="subgroupColorD" value="#e6e619" data-depends-on="subgroupUseCustomColors"/>
                 </label>
                 <label title="Color for category E in the ring around the group number">
                     <key>Category E:</key>
-                    <input type="color" name="subgroupColorE"/>
+                    <input type="color" name="subgroupColorE" value="#8019e6" data-depends-on="subgroupUseCustomColors"/>
                 </label>
 
                 <hr/>
