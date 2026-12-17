@@ -1,5 +1,6 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
+import { initWindowChrome, initImperialUnits } from './dh-common.mjs';
 
 const doc = document.documentElement;
 const L = sauce.locale;
@@ -7,8 +8,7 @@ const H = L.human;
 
 const fieldsKey = 'dosenhuhn_grid_settings_v1';
 
-let imperial = common.storage.get('/imperialUnits');
-L.setImperial(imperial);
+initImperialUnits(L);
 const grid_version = 2;
 // let fieldStates;
 var manifests = []
@@ -99,16 +99,7 @@ if (settings.grid_version !== grid_version && grid_version == 2)
 }
 
 
-let overlayMode;
-if (window.isElectron) {
-    overlayMode = !!window.electron.context.spec.overlay;
-    doc.classList.toggle('overlay-mode', overlayMode);
-    document.querySelector('#titlebar').classList.toggle('always-visible', overlayMode !== true);
-    if (common.settingsStore.get('overlayMode') !== overlayMode) {
-        // Sync settings to our actual window state, not going to risk updating the window now
-        common.settingsStore.set('overlayMode', overlayMode);
-    }
-}
+initWindowChrome(doc);
 
 
 

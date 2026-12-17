@@ -1,6 +1,10 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
 import { getCourseInfo, scaledAltitude, computeGradient, createSlopeAverager } from './slope.mjs';
+import {
+    initWindowChrome, setBackground, initGameConnection, initImperialUnits,
+    initSettingsReactions, createFormatters, createElementCache, setHTML,
+} from './dh-common.mjs';
 //import * as echarts from '/pages/deps/src/echarts.mjs';
 const [echarts, theme] = await Promise.all([
     import('/pages/deps/src/echarts.mjs'),
@@ -10,13 +14,10 @@ const [echarts, theme] = await Promise.all([
 const doc = document.documentElement;
 const L = sauce.locale;
 const H = L.human;
-const num = H.number;
 const fieldsKey = 'dosenhuhn_zam_settings_v1';
-let imperial = common.storage.get('/imperialUnits');
-L.setImperial(imperial);
+initImperialUnits(L);
 //let eventSite = common.storage.get('/externalEventSite', 'zwift');
 //let fieldStates;
-let gameConnection;
 
 const chartRefs = new Set();
 
@@ -64,37 +65,12 @@ common.settingsStore.setDefault({
     backgroundColor: '#00ff00',
 });
 
-const unit = x => `<abbr class="unit">${x}</abbr>`;
-const spd = (v, entry) => H.pace(v, {precision: 0, suffix: true, html: true, sport: entry.state.sport});
-const pwr = v => H.power(v, {suffix: true, html: true});
-const hr = v => v ? num(v) : '-';
-const kj = (v, options) => v != null ? num(v, options) + unit('kJ') : '-';
+const {spd, pwr, hr, kj, fmtWkg} = createFormatters(H);
+const byId = createElementCache();
 const wbal =  (x, entry) => (x != null && entry.athlete && entry.athlete.wPrime) ?
                 common.fmtBattery(x / entry.athlete.wPrime) + kj(x / 1000, {precision: 1}) : '-'
 
-let overlayMode;
-if (window.isElectron) {
-    overlayMode = !!window.electron.context.spec.overlay;
-    doc.classList.toggle('overlay-mode', overlayMode);
-    document.querySelector('#titlebar').classList.toggle('always-visible', overlayMode !== true);
-    if (common.settingsStore.get('overlayMode') !== overlayMode) {
-        // Sync settings to our actual window state, not going to risk updating the window now
-        common.settingsStore.set('overlayMode', overlayMode);
-    }
-}
-
-
-
-
-function fmtWkg(v, entry) {
-    if (v == null) {
-        return '-';
-    }
-    const wkg = v / (entry.athlete && entry.athlete.weight);
-    return (wkg !== Infinity && wkg !== -Infinity && !isNaN(wkg)) ?
-        num(wkg, {precision: 1, fixed: true}) + unit('w/kg') :
-        '-';
-}
+initWindowChrome(doc);
 
 
 
@@ -348,45 +324,15 @@ export async function main() {
     // const setRefresh = () => {
     //     refresh = (common.settingsStore.get('refreshInterval') || 0) * 1000 - 100; // within 100ms is fine.
     // };
-    const gcs = await common.rpc.getGameConnectionStatus();
-
-    gameConnection = !!(gcs && gcs.connected);
-    doc.classList.toggle('game-connection', gameConnection);
-    common.subscribe('status', gcs => {
-        gameConnection = gcs.connected;
-        doc.classList.toggle('game-connection', gameConnection);
-    }, {source: 'gameConnection'});
-    common.settingsStore.addEventListener('changed', async ev => {
-        const changed = ev.data.changed;
-        if (changed.has('solidBackground') || changed.has('backgroundColor')) {
-            setBackground();
-        }
-        if (window.isElectron && changed.has('overlayMode')) {
-            await common.rpc.updateWindow(window.electron.context.id,
-                {overlay: changed.get('overlayMode')});
-            await common.rpc.reopenWindow(window.electron.context.id);
-        }
-        if (changed.has('refreshInterval')) {
-            // setRefresh();
-        }  
-
-        render();
-        
-    });
+    await initGameConnection(doc);
+    initSettingsReactions(doc, () => render());
     common.storage.addEventListener('update', async ev => {
         if (ev.data.key === fieldsKey) {
             //fieldStates = ev.data.value;
             render();
         }
     });
-    common.storage.addEventListener('globalupdate', ev => {
-        if (ev.data.key === '/imperialUnits') {
-            L.setImperial(imperial = ev.data.value);
-        } else if (ev.data.key === '/exteranlEventSite') {
-           // eventSite = ev.data.value;
-        }
-    });
-    setBackground();
+    setBackground(doc);
 
     // common.settingsStore.addEventListener('changed', ev => {
     //     const changed = ev.data.changed;
@@ -410,7 +356,7 @@ export async function main() {
     echarts.registerTheme('sauce', theme.getTheme('dynamic'));
     addEventListener('resize', resizeCharts);
     
-    const chart = echarts.init(document.getElementById('chart-container'),'sauce', {renderer: 'svg'});
+    const chart = echarts.init(byId('chart-container'),'sauce', {renderer: 'svg'});
     chartRefs.add(new WeakRef(chart));
 
     let colors;
@@ -418,6 +364,7 @@ export async function main() {
     let prevDistance = null;
     let prevAltitude = null;
     const slopeAverager = createSlopeAverager(4);
+    let lastChartRender = 0;
 
     common.subscribe('athlete/watching', watching => {
         if (watching.athleteId !== athleteId) {
@@ -460,64 +407,48 @@ export async function main() {
         }
         const incline_avg = slopeAverager.gradient;
         //console.log(incline_avg);
-        document.getElementById('1min_pwr').innerHTML = pwr(watching.stats.power.smooth[60]);
-        document.getElementById('5min_pwr').innerHTML = pwr(watching.stats.power.smooth[300]);
-        document.getElementById('20min_pwr').innerHTML = pwr(watching.stats.power.smooth[1200]);
+        setHTML(byId('1min_pwr'), pwr(watching.stats.power.smooth[60]));
+        setHTML(byId('5min_pwr'), pwr(watching.stats.power.smooth[300]));
+        setHTML(byId('20min_pwr'), pwr(watching.stats.power.smooth[1200]));
 
-        document.getElementById('1min_pwr_peak').innerHTML = pwr(watching.stats.power.peaks[60].avg);
-        document.getElementById('5min_pwr_peak').innerHTML = pwr(watching.stats.power.peaks[300].avg);
-        document.getElementById('20min_pwr_peak').innerHTML = pwr(watching.stats.power.peaks[1200].avg);
-        // document.getElementById('5min_wkg_peak').innerHTML = fmtWkg(watching.stats.power.smooth[300]*0.95,watching);   
-        // document.getElementById('20min_wkg_peak').innerHTML = fmtWkg(watching.stats.power.smooth[1200]*0.95,watching);      
-        
-        document.getElementById('1min_spd').innerHTML = spd(watching.stats.speed.smooth[60],watching);
-        document.getElementById('5min_spd').innerHTML = spd(watching.stats.speed.smooth[300],watching);
-        document.getElementById('20min_spd').innerHTML = spd(watching.stats.speed.smooth[1200],watching);
+        setHTML(byId('1min_pwr_peak'), pwr(watching.stats.power.peaks[60].avg));
+        setHTML(byId('5min_pwr_peak'), pwr(watching.stats.power.peaks[300].avg));
+        setHTML(byId('20min_pwr_peak'), pwr(watching.stats.power.peaks[1200].avg));
 
-        document.getElementById('1min_hr').innerHTML = hr(watching.stats.hr.smooth[60]);
-        document.getElementById('5min_hr').innerHTML = hr(watching.stats.hr.smooth[300]);
-        document.getElementById('20min_hr').innerHTML = hr(watching.stats.hr.smooth[1200]);
+        setHTML(byId('1min_spd'), spd(watching.stats.speed.smooth[60],watching));
+        setHTML(byId('5min_spd'), spd(watching.stats.speed.smooth[300],watching));
+        setHTML(byId('20min_spd'), spd(watching.stats.speed.smooth[1200],watching));
 
-        document.getElementById('act_speed').innerHTML = spd(watching.state.speed,watching);
-        document.getElementById('act_pwr').innerHTML = (incline_avg > 4) ? fmtWkg(watching.state.power,watching) : pwr(watching.state.power);
-        document.getElementById('act_np').innerHTML = pwr(watching.stats.power.np);        
-        document.getElementById('act_wbal').innerHTML = wbal(watching.stats.power.wBal,watching); 
-        document.getElementById('act_hr').innerHTML = hr(watching.state.heartrate);   
+        setHTML(byId('1min_hr'), hr(watching.stats.hr.smooth[60]));
+        setHTML(byId('5min_hr'), hr(watching.stats.hr.smooth[300]));
+        setHTML(byId('20min_hr'), hr(watching.stats.hr.smooth[1200]));
+
+        setHTML(byId('act_speed'), spd(watching.state.speed,watching));
+        setHTML(byId('act_pwr'), (incline_avg > 4) ? fmtWkg(watching.state.power,watching) : pwr(watching.state.power));
+        setHTML(byId('act_np'), pwr(watching.stats.power.np));
+        setHTML(byId('act_wbal'), wbal(watching.stats.power.wBal,watching));
+        setHTML(byId('act_hr'), hr(watching.state.heartrate));
+
+        const now = Date.now();
+        if (now - lastChartRender < 900) {
+            return;
+        }
+        lastChartRender = now;
         const timeInZones = watching.stats.power.timeInZones || [];
-
-        chart_options.series = [];
         const sum = timeInZones.reduce((total, item) => total + item.time, 0);
-        // for (let i = 0; i < timeInZones.length; i++) {
-        //     // Get the name and data values for the current series
-        //     let name = timeInZones[i].zone;
-        //     let data = timeInZones[i].time;
-        //     // Add the name and data values to the chart options
-        //     //chart_options.yAxis.data.push(name);
-        //     chart_options.series.push({
-        //     name: name,
-        //     stack: 'total',
-        //     type: 'bar',
-        //     data: [Math.round((data/sum)*1e4)/1e2],
-        //     });
-        // }
-        // console.log(chart_options);
-        chart_options.series = [];
         chart_options.series = timeInZones.map(x => ({
-                data: [Math.round((x.time/sum)*1e4)/1e2],
+                data: [sum > 0 ? Math.round((x.time/sum)*1e4)/1e2 : 0],
                 name: x.zone,
                 stack: 'total',
-                 type: 'bar',
+                type: 'bar',
                 itemStyle: {
                     color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
                         {offset: 0, color: colors[x.zone]},
                         {offset: 1, color: colors[x.zone] + '8'},
                     ]),
                 },
-            })),
-          
-        // console.log(chart_options);
-        // console.log(colors);
-        chart.setOption(chart_options);
+            }));
+        chart.setOption(chart_options, {lazyUpdate: true});
 
         //update_chart(watching.stats.power.timeInZones || []);
     });    
@@ -526,17 +457,6 @@ export async function main() {
 
 function render() {
 
-}
-
-
-function setBackground() {
-    const {solidBackground, backgroundColor} = common.settingsStore.get();
-    doc.classList.toggle('solid-background', !!solidBackground);
-    if (solidBackground) {
-        doc.style.setProperty('--background-color', backgroundColor);
-    } else {
-        doc.style.removeProperty('--background-color');
-    }
 }
 
 

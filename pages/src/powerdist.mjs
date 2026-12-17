@@ -1,5 +1,9 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
+import {
+    initWindowChrome, setBackground, initGameConnection, initImperialUnits,
+    initSettingsReactions, createElementCache,
+} from './dh-common.mjs';
 //import * as echarts from '/pages/deps/src/echarts.mjs';
 const [echarts, theme] = await Promise.all([
     import('/pages/deps/src/echarts.mjs'),
@@ -10,10 +14,9 @@ const doc = document.documentElement;
 const L = sauce.locale;
 
 //const fieldsKey = 'dosenhuhn_powerdist_settings_v1';
-let imperial = common.storage.get('/imperialUnits');
-L.setImperial(imperial);
+initImperialUnits(L);
 
-let gameConnection;
+const byId = createElementCache();
 const chartRefs = new Set();
 
 let chart_options = {
@@ -64,16 +67,7 @@ common.settingsStore.setDefault({
     backgroundColor: '#00ff00',
 });
 
-let overlayMode;
-if (window.isElectron) {
-    overlayMode = !!window.electron.context.spec.overlay;
-    doc.classList.toggle('overlay-mode', overlayMode);
-    document.querySelector('#titlebar').classList.toggle('always-visible', overlayMode !== true);
-    if (common.settingsStore.get('overlayMode') !== overlayMode) {
-        // Sync settings to our actual window state, not going to risk updating the window now
-        common.settingsStore.set('overlayMode', overlayMode);
-    }
-}
+initWindowChrome(doc);
 
 
 
@@ -96,40 +90,9 @@ export async function main() {
     //const setRefresh = () => {
     //    refresh = (common.settingsStore.get('refreshInterval') || 0) * 1000 - 100; // within 100ms is fine.
     //};
-    const gcs = await common.rpc.getGameConnectionStatus();
-
-    gameConnection = !!(gcs && gcs.connected);
-    doc.classList.toggle('game-connection', gameConnection);
-    common.subscribe('status', gcs => {
-        gameConnection = gcs.connected;
-        doc.classList.toggle('game-connection', gameConnection);
-    }, {source: 'gameConnection'});
-    common.settingsStore.addEventListener('changed', async ev => {
-        const changed = ev.data.changed;
-        if (changed.has('solidBackground') || changed.has('backgroundColor')) {
-            setBackground();
-        }
-        if (window.isElectron && changed.has('overlayMode')) {
-            await common.rpc.updateWindow(window.electron.context.id,
-                {overlay: changed.get('overlayMode')});
-            await common.rpc.reopenWindow(window.electron.context.id);
-        }
-        if (changed.has('refreshInterval')) {
-        //    setRefresh();
-        }  
-
-        render();
-        
-    });
-
-    common.storage.addEventListener('globalupdate', ev => {
-        if (ev.data.key === '/imperialUnits') {
-            L.setImperial(imperial = ev.data.value);
-        } else if (ev.data.key === '/exteranlEventSite') {
-         //   eventSite = ev.data.value;
-        }
-    });
-    setBackground();
+    await initGameConnection(doc);
+    initSettingsReactions(doc, () => render());
+    setBackground(doc);
 
     // common.settingsStore.addEventListener('changed', ev => {
     //     const changed = ev.data.changed;
@@ -152,17 +115,17 @@ export async function main() {
     echarts.registerTheme('sauce', theme.getTheme('dynamic'));
     addEventListener('resize', resizeCharts);
     
-    const chart = echarts.init(document.getElementById('chart-container'),'sauce', {renderer: 'svg'});
+    const chart = echarts.init(byId('chart-container'),'sauce', {renderer: 'svg'});
     chartRefs.add(new WeakRef(chart));
 
     let colors;
     let powerZones;
-   
+    let lastChartRender = 0;
 
     common.subscribe('athlete/watching', watching => {
         if (watching.athleteId !== athleteId) {
             athleteId = watching.athleteId;
-          
+
             colors = null;
             powerZones = null;
             common.rpc.getPowerZones(1).then(zones =>{ powerZones = zones; colors = common.getPowerZoneColors(powerZones)});
@@ -170,15 +133,18 @@ export async function main() {
         if (!colors) {
             return;
         }
-     
-        const timeInZones = watching.stats.power.timeInZones.filter(item => item.zone !="SS") || [];
 
-        chart_options.series = [];
+        const now = Date.now();
+        if (now - lastChartRender < 900) {
+            return;
+        }
+        lastChartRender = now;
+
+        const timeInZones = (watching.stats.power.timeInZones || []).filter(item => item.zone !="SS");
         const sum = timeInZones.reduce((total, item) => total + item.time, 0);
-      
-        chart_options.series = [];
+
         chart_options.series = timeInZones.map(x => ({
-                data: [Math.round((x.time/sum)*1e4)/1e2],
+                data: [sum > 0 ? Math.round((x.time/sum)*1e4)/1e2 : 0],
                 name: x.zone,
                 stack: 'total',
                 type: 'bar',
@@ -189,25 +155,15 @@ export async function main() {
                         {offset: 1, color: colors[x.zone] + '8'},
                     ]),
                 },
-            })),
-          
-        chart.setOption(chart_options);
+            }));
+
+        chart.setOption(chart_options, {lazyUpdate: true});
     });    
 }
 
 
 function render() {
 
-}
-
-function setBackground() {
-    const {solidBackground, backgroundColor} = common.settingsStore.get();
-    doc.classList.toggle('solid-background', !!solidBackground);
-    if (solidBackground) {
-        doc.style.setProperty('--background-color', backgroundColor);
-    } else {
-        doc.style.removeProperty('--background-color');
-    }
 }
 
 export async function settingsMain() {

@@ -1,4 +1,5 @@
 import * as common from '/pages/src/common.mjs';
+import { initWindowChrome, initGameConnection, initSettingsReactions } from './dh-common.mjs';
 
 
 const doc = document.documentElement;
@@ -7,8 +8,6 @@ const doc = document.documentElement;
 // let eventSite = common.storage.get('/externalEventSite', 'zwift');
 // let fieldStates;
 
-let gameConnection;
-
 common.settingsStore.setDefault({
     opacity: 1,
     gradient: 100,
@@ -16,16 +15,7 @@ common.settingsStore.setDefault({
     borderradius: 2
 });
 
-let overlayMode;
-if (window.isElectron) {
-    overlayMode = !!window.electron.context.spec.overlay;
-    doc.classList.toggle('overlay-mode', overlayMode);
-    document.querySelector('#titlebar').classList.toggle('always-visible', overlayMode !== true);
-    if (common.settingsStore.get('overlayMode') !== overlayMode) {
-        // Sync settings to our actual window state, not going to risk updating the window now
-        common.settingsStore.set('overlayMode', overlayMode);
-    }
-}
+initWindowChrome(doc);
 
 const opacity = common.settingsStore.get('opacity');
 const gradient = common.settingsStore.get('gradient') || 100;
@@ -48,27 +38,14 @@ export async function main() {
     // const setRefresh = () => {
     //     refresh = (common.settingsStore.get('refreshInterval') || 0) * 1000 - 100; // within 100ms is fine.
     // };
-    const gcs = await common.rpc.getGameConnectionStatus();
-
     doc.classList.toggle('solid-background', true);
     doc.style.setProperty('--background-color', bgcolor);
     doc.style.setProperty('--gradient-radius', gradient + '%'); 
     doc.style.setProperty('--gradient-type', gradienttype); 
     doc.style.setProperty('--border-radius', borderradius + 'mm');
 
-    gameConnection = !!(gcs && gcs.connected);
-    doc.classList.toggle('game-connection', gameConnection);
-    common.subscribe('status', gcs => {
-        gameConnection = gcs.connected;
-        doc.classList.toggle('game-connection', gameConnection);
-    }, {source: 'gameConnection'});
-    common.settingsStore.addEventListener('changed', async ev => {
-        const changed = ev.data.changed;
-        if (window.isElectron && changed.has('overlayMode')) {
-            await common.rpc.updateWindow(window.electron.context.id,
-                {overlay: changed.get('overlayMode')});
-            await common.rpc.reopenWindow(window.electron.context.id);
-        }
+    await initGameConnection(doc);
+    initSettingsReactions(doc, changed => {
         if (changed.has('opacity')) {
             const opacity = common.settingsStore.get('opacity');
             opacityhex = ('00' + (parseInt((255*opacity)).toString(16).toUpperCase())).slice(-2);
@@ -86,14 +63,6 @@ export async function main() {
         if (changed.has('borderradius')) {
             const borderradius = common.settingsStore.get('borderradius');
             doc.style.setProperty('--border-radius', borderradius + 'mm'); 
-        }          
-
-     
-    });
-
-    common.storage.addEventListener('globalupdate', ev => {
-        if (ev.data.key === '/exteranlEventSite') {
-           // eventSite = ev.data.value;
         }
     });
 

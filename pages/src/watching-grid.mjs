@@ -2,6 +2,7 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
 import * as color from '/pages/src/color.mjs';
+import { setBackground } from './dh-common.mjs';
 
 
 common.settingsStore.setDefault({
@@ -1017,16 +1018,6 @@ function resizeCharts() {
 }
 
 
-function setBackground() {
-    const {solidBackground, backgroundColor} = common.settingsStore.get();
-    doc.classList.toggle('solid-background', !!solidBackground);
-    if (solidBackground) {
-        doc.style.setProperty('--background-color', backgroundColor);
-    } else {
-        doc.style.removeProperty('--background-color');
-    }
-}
-
 
 async function initScreenSettings() {
     const layoutTpl = await getTpl('watching-screen-layout');
@@ -1162,7 +1153,7 @@ async function initScreenSettings() {
 
 export async function main() {
     common.initInteractionListeners();
-    setBackground();
+    setBackground(doc);
     const settings = common.settingsStore.get();
     doc.classList.toggle('always-show-buttons', !!settings.alwaysShowButtons);
     const content = document.querySelector('#content');
@@ -1363,7 +1354,7 @@ export async function main() {
         const changed = ev.data.changed;
         if (changed.size === 1) {
             if (changed.has('backgroundColor')) {
-                setBackground();
+                setBackground(doc);
             } else if (changed.has('/imperialUnits')) {
                 imperial = changed.get('/imperialUnits');
             } else if (!changed.has('/theme')) {

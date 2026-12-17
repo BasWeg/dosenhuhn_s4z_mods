@@ -1,5 +1,6 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
+import { initWindowChrome, initGameConnection } from './dh-common.mjs';
 
 const doc = document.documentElement;
 const L = sauce.locale;
@@ -476,24 +477,10 @@ function parseFilters(raw) {
 
 
 export async function main() {
-    if (window.isElectron) {
-        const overlayMode = !!window.electron.context.spec.overlay;
-        doc.classList.toggle('overlay-mode', overlayMode);
-        document.querySelector('#titlebar').classList.toggle('always-visible', overlayMode !== true);
-        if (settings.overlayMode !== overlayMode) {
-            // Electron context overlay setting is the authority.
-            common.settingsStore.set('overlayMode', overlayMode);
-        }
-    }
+    initWindowChrome(doc);
     common.initInteractionListeners();
     common.initNationFlags();  // bg okay
-    const gcs = await common.rpc.getGameConnectionStatus();
-    gameConnection = !!(gcs && gcs.connected);
-    doc.classList.toggle('game-connection', gameConnection);
-    common.subscribe('status', x => {
-        gameConnection = x.connected;
-        doc.classList.toggle('game-connection', gameConnection);
-    }, {source: 'gameConnection'});
+    await initGameConnection(doc, connected => gameConnection = connected);
     common.settingsStore.addEventListener('set', async ev => {
         if (!ev.data.remote) {
             return;
