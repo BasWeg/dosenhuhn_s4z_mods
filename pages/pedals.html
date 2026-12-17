@@ -172,6 +172,33 @@
                 white-space: pre-line;
                 margin-top: 0.35em;
             }
+            .checks-wrap {
+                margin-top: 0.4em;
+            }
+            table.checks {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 0.78em;
+            }
+            table.checks td {
+                padding: 0.28em 0.25em;
+                border-top: 1px solid rgba(255, 255, 255, 0.14);
+                vertical-align: top;
+            }
+            table.checks tr:first-child td {
+                border-top: 0;
+            }
+            table.checks td:last-child {
+                text-align: right;
+                font-weight: 600;
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;
+                padding-left: 0.6em;
+            }
+            table.checks .desc {
+                font-size: 0.85em;
+                opacity: 0.75;
+            }
             hr {
                 border: 0;
                 border-top: 1px solid rgba(255, 255, 255, 0.18);
@@ -348,6 +375,7 @@
                 <div class="row rec-line">
                     <div class="std button primary" id="startBtn" data-action="start">Start recording</div>
                     <div class="std button danger" id="stopBtn" data-action="stop" style="display:none">Stop</div>
+                    <div class="std button" id="cancelArmBtn" data-action="cancel-arm" style="display:none">Cancel</div>
                     <div class="grow" id="recState">Ready</div>
                 </div>
             </div>
@@ -360,6 +388,7 @@
                 </div>
                 <div id="recordingChart" class="chart recording"></div>
                 <div id="recordingSummary" class="recording-summary"></div>
+                <div id="recordingChecks" class="checks-wrap"></div>
             </div>
 
             <hr>

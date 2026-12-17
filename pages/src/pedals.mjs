@@ -52,6 +52,7 @@ let liveChart = null;
 let recordingChart = null;
 const LIVE_WINDOW_S = 60;
 let liveChartLast = 0;
+let armed = false;
 
 function resizeCharts() {
     liveChart?.resize();
@@ -104,15 +105,43 @@ function resetEventWatcher() {
     eventWatcher.autoRecordingId = null;
 }
 
+function armRecording() {
+    if (recorder.phase !== 'ready') return;
+    if (!recorder.meter || recorder.meter.link !== 'connected') {
+        setStatus('Connect the pedals first.');
+        return;
+    }
+    armed = true;
+    if (eventWatcher.started && eventWatcher.subgroupId) {
+        startEventRecording();
+        return;
+    }
+    setStatus('Armed - waiting for event start.');
+    render();
+}
+
+function cancelArming(message) {
+    if (!armed) return;
+    armed = false;
+    if (message) setStatus(message);
+    render();
+}
+
 function startEventRecording() {
     const settings = currentSettings();
-    if (!settings.autoStartEvent) return;
+    armed = false;
+    if (!settings.autoStartEvent) {
+        render();
+        return;
+    }
     if (recorder.phase !== 'ready') {
         setStatus('Event started - recorder is busy, auto-record skipped.');
+        render();
         return;
     }
     if (!recorder.meter || recorder.meter.link !== 'connected') {
-        setStatus('Event started - pedals not connected, auto-record skipped.');
+        setStatus('Event started - pedals not connected, auto-record cancelled.');
+        render();
         return;
     }
     const name = `Event ${eventWatcher.info?.name || eventWatcher.subgroupId}`;
@@ -121,6 +150,7 @@ function startEventRecording() {
         setStatus(`Auto-recording started: ${name}`);
         void requestWakeLock();
     }
+    render();
 }
 
 function endEventRecording(reason) {
@@ -172,7 +202,7 @@ function handleEventState(athleteData) {
     if (!eventWatcher.started) {
         if (state.time > 0) {
             eventWatcher.started = true;
-            startEventRecording();
+            if (armed) startEventRecording();
         }
         return;
     }
@@ -248,8 +278,10 @@ function showRecordingChart(recording) {
     if (!recordingChart) {
         recordingChart = echarts.init(byId('recordingChart'), 'sauce', {renderer: 'svg'});
     }
-    const summary = recording.summary || summarizeRecording(recording);
+    const summary = (recording.summary && recording.summary.compare) ?
+        recording.summary : summarizeRecording(recording);
     setText(byId('recordingSummary'), summaryText(summary));
+    setHTML(byId('recordingChecks'), compareTableHtml(summary));
     const samples = recording.samples || [];
     const t = samples.map(s => s.t);
     const pedal = samples.map(s => s.pedalPower);
@@ -411,26 +443,39 @@ function summaryText(summary) {
     if (summary.heartRate != null) extra.push(`HR ${summary.heartRate}`);
     if (summary.cadence != null) extra.push(`Cadence ${summary.cadence}`);
     if (extra.length) lines.push(extra.join(' · '));
-    const compare = summary.compare;
-    if (compare) {
-        lines.push(`Deviation (median, 5s bins): ${pctText(compare.gapPct)}`);
-        if (compare.driftEarlyPct != null && compare.driftLatePct != null) {
-            lines.push(`Drift: start ${pctText(compare.driftEarlyPct)} → end ${pctText(compare.driftLatePct)}`);
-        }
-        const peaks = [15, 60, 300, 1200]
-            .map(d => `${bestLabel(d)} ${pctText(compare.peaks?.[String(d)])}`).join(' · ');
-        lines.push(`Peak deviation: ${peaks}`);
-        const extraChecks = [];
-        if (compare.hardEfforts) {
-            extraChecks.push(`Hard efforts: ${pctText(compare.hardEfforts.pct)} (${compare.hardEfforts.seconds} s)`);
-        }
-        extraChecks.push(`Zwift power without pedalling: ${compare.noPedallingSeconds} s`);
-        if (compare.cadenceGapRpm != null && compare.cadencePairs >= 60) {
-            extraChecks.push(`Cadence median Δ ${compare.cadenceGapRpm} rpm (n=${compare.cadencePairs})`);
-        }
-        lines.push(extraChecks.join(' · '));
-    }
     return lines.join('\n');
+}
+
+function compareTableHtml(summary) {
+    const compare = summary?.compare;
+    if (!compare) return '';
+    const rows = [];
+    const row = (label, value, hint = '') =>
+        `<tr><td>${label}${hint ? `<div class="desc">${hint}</div>` : ''}</td><td>${value}</td></tr>`;
+    const deltaHint = summary.meanDelta != null ?
+        `Δ ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W · abs ${summary.meanAbsDelta} W · n=${summary.pairedSamples}` : '';
+    rows.push(row('Deviation (median, 5 s bins)', pctText(compare.gapPct), deltaHint));
+    if (compare.driftEarlyPct != null && compare.driftLatePct != null) {
+        rows.push(row('Drift (start → end)',
+            `${pctText(compare.driftEarlyPct)} → ${pctText(compare.driftLatePct)}`));
+    }
+    for (const d of [15, 60, 300, 1200]) {
+        rows.push(row(`Peak deviation ${bestLabel(d)}`, pctText(compare.peaks?.[String(d)])));
+    }
+    if (compare.hardEfforts) {
+        rows.push(row('Hard efforts (> 150 % avg)', `${pctText(compare.hardEfforts.pct)}`,
+            `${compare.hardEfforts.seconds} s`));
+    } else {
+        rows.push(row('Hard efforts (> 150 % avg)', '-', 'less than 30 s'));
+    }
+    rows.push(row('Zwift power without pedalling', `${compare.noPedallingSeconds} s`));
+    if (compare.cadenceGapRpm != null && compare.cadencePairs >= 60) {
+        rows.push(row('Cadence median Δ', `${compare.cadenceGapRpm} rpm`,
+            `n=${compare.cadencePairs}`));
+    } else {
+        rows.push(row('Cadence median Δ', '-', `n=${compare.cadencePairs}`));
+    }
+    return `<table class="checks">${rows.join('')}</table>`;
 }
 
 function render(snap = recorder.snapshot()) {
@@ -535,14 +580,19 @@ function render(snap = recorder.snapshot()) {
     renderLiveChart(snap);
 
     const recording = snap.phase === 'recording';
-    byId('startBtn').style.display = recording ? 'none' : '';
+    const autoEvent = !!currentSettings().autoStartEvent;
+    setText(byId('startBtn'), autoEvent ? 'Arm for event start' : 'Start recording');
+    byId('startBtn').style.display = recording || armed ? 'none' : '';
     byId('stopBtn').style.display = recording ? '' : 'none';
+    byId('cancelArmBtn').style.display = armed ? '' : 'none';
     byId('startBtn').classList.toggle('disabled',
-        recording || !meter || meter.link !== 'connected');
+        recording || armed || !meter || meter.link !== 'connected');
     let recState;
     if (recording) {
         const saveText = snap.saving ? 'saving...' : snap.saveError ? `save error: ${snap.saveError}` : snap.saved ? 'saved' : 'not saved yet';
         recState = `Recording · ${snap.sampleCount} samples · ${saveText}`;
+    } else if (armed) {
+        recState = 'Armed · waiting for event start';
     } else if (snap.phase === 'ended' && snap.ended) {
         recState = `${snap.ended.name} ${STOP_TEXT[snap.ended.by] || 'stopped'}`;
     } else {
@@ -660,11 +710,20 @@ async function handleRecordingAction(action, id) {
     }
     if (action === 'forget') {
         if (recorder.phase === 'recording') return;
+        if (armed) await cancelArming();
         await recorder.forgetMeter();
         setStatus('Pedals disconnected.');
         return;
     }
+    if (action === 'cancel-arm') {
+        cancelArming('Armed recording cancelled.');
+        return;
+    }
     if (action === 'start') {
+        if (currentSettings().autoStartEvent) {
+            armRecording();
+            return;
+        }
         if (recorder.start()) {
             setStatus('Recording started.');
             await requestWakeLock();
@@ -729,6 +788,9 @@ export async function main() {
             changed.has('liveAvgS') || changed.has('stopOnNoPowerMin') ||
             changed.has('maxDurationMin')) {
             applySettings();
+        }
+        if (changed.has('autoStartEvent') && currentSettings().autoStartEvent === false && armed) {
+            armed = false;
         }
         render();
     });
