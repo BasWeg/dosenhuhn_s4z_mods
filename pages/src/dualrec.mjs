@@ -507,6 +507,8 @@ export class DualRecorder {
         this.store = options.store ?? createRecordingStore();
         this.idFn = options.id ?? makeId;
         this.autosaveMs = options.autosaveMs ?? 5000;
+        this.noPowerTimeoutMs = options.noPowerTimeoutMs ?? NO_POWER_TIMEOUT_MS;
+        this.maxDurationMs = options.maxDurationMs ?? FOUR_HOURS_MS;
 
         this.meter = null;
         this.phase = 'ready';
@@ -536,6 +538,7 @@ export class DualRecorder {
         this.speed = null;
         this.left = null;
         this.lastReadingAt = null;
+        this.lastPedalPowerAt = null;
         this.zwift = null;
 
         this.lastSampleSecond = 0;
@@ -550,6 +553,18 @@ export class DualRecorder {
 
     notify() {
         for (const listener of [...this.listeners]) listener();
+    }
+
+    /** Fensterbreite fuer die gleitenden Live-Mittelwerte (ms). */
+    setAvgWindow(ms) {
+        this.avg.windowMs = ms;
+        this.zwiftAvg.windowMs = ms;
+    }
+
+    /** Auto-Stopp-Grenzen setzen (0 = deaktiviert). */
+    setLimits({noPowerTimeoutMs, maxDurationMs} = {}) {
+        if (noPowerTimeoutMs != null) this.noPowerTimeoutMs = noPowerTimeoutMs;
+        if (maxDurationMs != null) this.maxDurationMs = maxDurationMs;
     }
 
     // ---- Geraeteverbindung -------------------------------------------------
@@ -621,6 +636,7 @@ export class DualRecorder {
     ingestMeterPower(at, measurement) {
         if (measurement.watts !== null) {
             this.lastReadingAt = at;
+            this.lastPedalPowerAt = at;
             this.watts = {value: measurement.watts, at};
             this.avg.feed(measurement.watts, at);
         }
@@ -664,6 +680,7 @@ export class DualRecorder {
         this.savedAt = null;
         this.lastSavedAt = now;
         this.lastSampleSecond = 0;
+        this.lastPedalPowerAt = null;
         this.history = [];
 
         this.recording = {
@@ -776,11 +793,11 @@ export class DualRecorder {
                 this.addSample(second, now);
             }
 
-            const powerAt = this.watts && now - this.watts.at <= PEDAL_GAP_MS ? this.watts.at : null;
-            if (powerAt !== null && now - powerAt >= NO_POWER_TIMEOUT_MS) {
+            const powerAt = this.lastPedalPowerAt;
+            if (this.noPowerTimeoutMs > 0 && powerAt !== null && now - powerAt >= this.noPowerTimeoutMs) {
                 this.stop('no_power', powerAt);
-            } else if (now - recording.startedAt >= FOUR_HOURS_MS) {
-                this.stop('four_hours', recording.startedAt + FOUR_HOURS_MS);
+            } else if (this.maxDurationMs > 0 && now - recording.startedAt >= this.maxDurationMs) {
+                this.stop('max_duration', recording.startedAt + this.maxDurationMs);
             } else if (!this.saving && now - this.lastSavedAt >= this.autosaveMs) {
                 this.lastSavedAt = now;
                 void this.persist();

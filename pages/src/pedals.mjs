@@ -16,10 +16,17 @@ common.settingsStore.setDefault({
     overlayMode: false,
     solidBackground: false,
     backgroundColor: '#00ff00',
+    fontScale: 1,
+    showLiveChart: true,
+    liveAvgS: 3,
+    autoStartEvent: false,
+    autoStopEvent: true,
+    stopOnNoPowerMin: 30,
+    maxDurationMin: 240,
+    zwiftSource: 'self',
 });
 
 const byId = createElementCache();
-initWindowChrome(doc);
 const central = createWebBluetoothCentral();
 const recorder = new DualRecorder();
 
@@ -32,8 +39,10 @@ const PROBLEM_TEXT = {
 
 const STOP_TEXT = {
     stop: 'stopped',
-    no_power: 'auto-stopped (30 min without pedal power)',
-    four_hours: 'auto-stopped (4 h limit)',
+    no_power: 'auto-stopped (no pedal power)',
+    four_hours: 'auto-stopped (max duration)',
+    max_duration: 'auto-stopped (max duration)',
+    event_end: 'auto-stopped (event ended)',
 };
 
 let statusMessage = '';
@@ -47,6 +56,145 @@ let liveChartLast = 0;
 function resizeCharts() {
     liveChart?.resize();
     recordingChart?.resize();
+}
+
+function currentSettings() {
+    return common.settingsStore.get();
+}
+
+function minutesToMs(value, fallbackMinutes) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallbackMinutes * 60000;
+    return n <= 0 ? 0 : n * 60000;
+}
+
+function applyRecorderSettings(settings = currentSettings()) {
+    const avgS = Number(settings.liveAvgS);
+    recorder.setAvgWindow((Number.isFinite(avgS) && avgS > 0 ? avgS : 3) * 1000);
+    recorder.setLimits({
+        noPowerTimeoutMs: minutesToMs(settings.stopOnNoPowerMin, 30),
+        maxDurationMs: minutesToMs(settings.maxDurationMin, 240),
+    });
+}
+
+function applySettings() {
+    const settings = currentSettings();
+    const fontScale = Number(settings.fontScale) || 1;
+    doc.style.fontSize = `${(4.6 * fontScale).toFixed(2)}mm`;
+    const showLive = settings.showLiveChart !== false;
+    byId('liveChartPanel').style.display = showLive ? '' : 'none';
+    if (showLive) {
+        requestAnimationFrame(() => liveChart?.resize());
+    }
+    applyRecorderSettings(settings);
+}
+
+
+const eventWatcher = {
+    subgroupId: 0,
+    started: false,
+    autoRecordingId: null,
+    info: null,
+};
+
+function resetEventWatcher() {
+    eventWatcher.subgroupId = 0;
+    eventWatcher.started = false;
+    eventWatcher.info = null;
+    eventWatcher.autoRecordingId = null;
+}
+
+function startEventRecording() {
+    const settings = currentSettings();
+    if (!settings.autoStartEvent) return;
+    if (recorder.phase !== 'ready') {
+        setStatus('Event started - recorder is busy, auto-record skipped.');
+        return;
+    }
+    if (!recorder.meter || recorder.meter.link !== 'connected') {
+        setStatus('Event started - pedals not connected, auto-record skipped.');
+        return;
+    }
+    const name = `Event ${eventWatcher.info?.name || eventWatcher.subgroupId}`;
+    if (recorder.start(name)) {
+        eventWatcher.autoRecordingId = recorder.recording?.id ?? null;
+        setStatus(`Auto-recording started: ${name}`);
+        void requestWakeLock();
+    }
+}
+
+function endEventRecording(reason) {
+    const autoId = eventWatcher.autoRecordingId;
+    if (!autoId) return;
+    eventWatcher.autoRecordingId = null;
+    if (currentSettings().autoStopEvent === false) {
+        setStatus(`Event ended (${reason}) - recording continues (auto-stop disabled).`);
+        return;
+    }
+    if (recorder.phase === 'recording' && recorder.recording?.id === autoId) {
+        recorder.stop('event_end', Date.now());
+        releaseWakeLock();
+        void recorder.persist().then(() => refreshRecordings());
+        if (recorder.endedRecord) showRecordingChart(recorder.endedRecord);
+        setStatus(`Auto-recording stopped: ${reason}`);
+    }
+}
+
+/**
+ * Event-Erkennung wie in Sauce (stats.mjs triggerEventStart/End):
+ * Start sobald die Event-Subgroup aktiv ist und die Spielzeit laeuft
+ * (im Aufwaerm-Pen ist state.time 0), Ende bei verbleibender Event-Zeit/
+ * -Distanz <= 0 oder wenn die Event-Subgroup verlassen wird.
+ */
+function handleEventState(athleteData) {
+    const state = athleteData?.state;
+    if (!state) return;
+    const sgId = state.eventSubgroupId || 0;
+    if (!sgId) {
+        if (eventWatcher.subgroupId) {
+            endEventRecording('left event');
+            resetEventWatcher();
+        }
+        return;
+    }
+    if (sgId !== eventWatcher.subgroupId) {
+        if (eventWatcher.subgroupId) {
+            endEventRecording('event changed');
+        }
+        eventWatcher.subgroupId = sgId;
+        eventWatcher.started = false;
+        eventWatcher.autoRecordingId = null;
+        eventWatcher.info = null;
+        common.rpc.getEventSubgroup(sgId).then(sg => {
+            if (eventWatcher.subgroupId === sgId) eventWatcher.info = sg;
+        }).catch(() => undefined);
+    }
+    if (!eventWatcher.started) {
+        if (state.time > 0) {
+            eventWatcher.started = true;
+            startEventRecording();
+        }
+        return;
+    }
+    const remaining = athleteData.remaining;
+    const remainingIsEvent = athleteData.remainingType ? athleteData.remainingType === 'event' : true;
+    if (remaining != null && remainingIsEvent && remaining <= 0) {
+        endEventRecording('event finished');
+        eventWatcher.started = false;
+    }
+}
+
+function feedZwift(source, athleteData) {
+    const wanted = currentSettings().zwiftSource === 'watching' ? 'watching' : 'self';
+    if (source !== wanted) return;
+    recorder.ingestZwift(Date.now(), {
+        athleteId: athleteData.athleteId,
+        name: athleteData.athlete?.sanitizedFullname || athleteData.athlete?.fLast || null,
+        power: athleteData.state?.power,
+        heartrate: athleteData.state?.heartrate,
+        cadence: athleteData.state?.cadence,
+        speed: athleteData.state?.speed,
+    });
 }
 
 function renderLiveChart(snap, force = false) {
@@ -573,20 +721,26 @@ async function handleRecordingAction(action, id) {
 }
 
 export async function main() {
+    initWindowChrome(doc);
     common.initInteractionListeners();
     await initGameConnection(doc);
-    initSettingsReactions(doc, () => render());
+    initSettingsReactions(doc, changed => {
+        if (changed.has('fontScale') || changed.has('showLiveChart') ||
+            changed.has('liveAvgS') || changed.has('stopOnNoPowerMin') ||
+            changed.has('maxDurationMin')) {
+            applySettings();
+        }
+        render();
+    });
     setBackground(doc);
+    applySettings();
 
-    common.subscribe('athlete/watching', watching => {
-        recorder.ingestZwift(Date.now(), {
-            athleteId: watching.athleteId,
-            name: watching.athlete?.sanitizedFullname || watching.athlete?.fLast || null,
-            power: watching.state?.power,
-            heartrate: watching.state?.heartrate,
-            cadence: watching.state?.cadence,
-            speed: watching.state?.speed,
-        });
+    common.subscribe('athlete/self', athleteData => {
+        handleEventState(athleteData);
+        feedZwift('self', athleteData);
+    });
+    common.subscribe('athlete/watching', athleteData => {
+        feedZwift('watching', athleteData);
     });
 
     recorder.subscribe(() => render());
@@ -638,4 +792,9 @@ export async function main() {
     }
     render();
     await refreshRecordings();
+}
+
+export async function settingsMain() {
+    common.initInteractionListeners();
+    await common.initSettingsForm('form#general')();
 }
