@@ -261,6 +261,7 @@
             .chart {
                 width: 100%;
                 height: 130px;
+                font-size: var(--chart-font-size, 14px);
             }
             .chart.recording {
                 height: 260px;
@@ -277,6 +278,28 @@
             }
             .chart-header .grow {
                 flex: 1 1 auto;
+            }
+            .std.button.chart-btn {
+                padding: 0.08em 0.35em;
+                font-size: 0.72em;
+                line-height: 1.1;
+            }
+            .std.button.chart-btn ms {
+                font-size: 1.15em;
+            }
+            .panel.expanded {
+                position: fixed;
+                inset: 0.4em;
+                z-index: 10000;
+                background: rgb(16, 16, 16);
+                overflow-y: auto;
+                display: flex;
+                flex-direction: column;
+                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 2em rgba(0, 0, 0, 0.8);
+            }
+            .panel.expanded .chart {
+                height: 68vh;
+                min-height: 240px;
             }
         </style>
     </head>
@@ -316,6 +339,7 @@
             <div class="panel" id="liveChartPanel">
                 <div class="chart-header">
                     <span class="grow">Live · last 60 s</span>
+                    <div class="std button chart-btn" data-action="expand" data-target="liveChartPanel" title="Enlarge chart"><ms id="expandLiveMs">open_in_full</ms></div>
                 </div>
                 <div id="liveChart" class="chart"></div>
             </div>
@@ -385,6 +409,7 @@
             <div class="panel" id="recordingChartPanel" style="display:none">
                 <div class="chart-header">
                     <span class="grow">Recording · <span id="recordingChartName"></span></span>
+                    <div class="std button chart-btn" data-action="expand" data-target="recordingChartPanel" title="Enlarge chart"><ms id="expandRecordingMs">open_in_full</ms></div>
                 </div>
                 <div id="recordingChart" class="chart recording"></div>
                 <div id="recordingSummary" class="recording-summary"></div>

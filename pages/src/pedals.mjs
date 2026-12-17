@@ -17,6 +17,7 @@ ensureSettingsDefaults({
     solidBackground: false,
     backgroundColor: '#00ff00',
     fontScale: 1,
+    chartFontPx: 14,
     showLiveChart: true,
     liveAvgS: 3,
     autoStartEvent: false,
@@ -82,6 +83,9 @@ function applySettings() {
     const settings = currentSettings();
     const fontScale = Number(settings.fontScale) || 1;
     doc.style.fontSize = `${(4.6 * fontScale).toFixed(2)}mm`;
+    const chartFont = Number(settings.chartFontPx);
+    const chartFontPx = Number.isFinite(chartFont) && chartFont > 0 ? Math.min(30, Math.max(6, chartFont)) : 14;
+    doc.style.setProperty('--chart-font-size', `${chartFontPx}px`);
     const showLive = settings.showLiveChart !== false;
     byId('liveChartPanel').style.display = showLive ? '' : 'none';
     if (showLive) {
@@ -229,6 +233,29 @@ function feedZwift(source, athleteData) {
     });
 }
 
+function toggleChartExpand(targetId, force) {
+    const panel = byId(targetId);
+    if (!panel) return;
+    const expand = force != null ? force : !panel.classList.contains('expanded');
+    panel.classList.toggle('expanded', expand);
+    renderExpandButtons();
+    requestAnimationFrame(() => resizeCharts());
+}
+
+function renderExpandButtons() {
+    const pairs = [
+        ['liveChartPanel', 'expandLiveMs'],
+        ['recordingChartPanel', 'expandRecordingMs'],
+    ];
+    for (const [panelId, msId] of pairs) {
+        const panel = byId(panelId);
+        const ms = byId(msId);
+        if (!panel || !ms) continue;
+        const expanded = panel.classList.contains('expanded');
+        setText(ms, expanded ? 'fullscreen_exit' : 'open_in_full');
+    }
+}
+
 function renderLiveChart(snap, force = false) {
     if (!liveChart) return;
     const now = Date.now();
@@ -241,7 +268,7 @@ function renderLiveChart(snap, force = false) {
     liveChart.setOption({
         animation: false,
         grid: {left: 44, right: 12, top: 24, bottom: 22},
-        legend: {data: ['Pedals', 'Zwift'], top: 0, itemWidth: 14, itemHeight: 8, textStyle: {fontSize: 11}},
+        legend: {data: ['Pedals', 'Zwift'], top: 0, itemWidth: 14, itemHeight: 8},
         tooltip: {
             trigger: 'axis',
             formatter: params => {
@@ -260,9 +287,9 @@ function renderLiveChart(snap, force = false) {
             min: -LIVE_WINDOW_S,
             max: 0,
             splitLine: {show: false},
-            axisLabel: {formatter: value => `${Math.round(value)}s`, fontSize: 11},
+            axisLabel: {formatter: value => `${Math.round(value)}s`},
         },
-        yAxis: {type: 'value', min: 0, splitNumber: 2, axisLabel: {fontSize: 11}},
+        yAxis: {type: 'value', min: 0, splitNumber: 2},
         series: [
             {name: 'Pedals', type: 'line', showSymbol: false, data: pedalData,
                 color: '#ff8a65', lineStyle: {width: 2}},
@@ -321,7 +348,7 @@ function showRecordingChart(recording) {
                 return lines.join('<br>');
             },
         },
-        legend: {data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'], top: 0, textStyle: {fontSize: 10}},
+        legend: {data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'], top: 0},
         grid: {left: 40, right: 40, top: 26, bottom: 46},
         xAxis: {
             type: 'category',
@@ -629,6 +656,7 @@ function render(snap = recorder.snapshot()) {
         recState = 'Ready';
     }
     setText(byId('recState'), recState);
+    renderExpandButtons();
 }
 
 function sanitizeFilename(name) {
@@ -815,10 +843,11 @@ export async function main() {
     common.initInteractionListeners();
     await initGameConnection(doc);
     initSettingsReactions(doc, changed => {
-        if (changed.has('fontScale') || changed.has('showLiveChart') ||
+        if (changed.has('fontScale') || changed.has('chartFontPx') || changed.has('showLiveChart') ||
             changed.has('liveAvgS') || changed.has('stopOnNoPowerMin') ||
             changed.has('maxDurationMin')) {
             applySettings();
+            requestAnimationFrame(() => resizeCharts());
         }
         if (changed.has('autoStartEvent') && currentSettings().autoStartEvent === false && armed) {
             armed = false;
@@ -849,12 +878,22 @@ export async function main() {
         if (!actionEl) return;
         ev.preventDefault();
         const action = actionEl.dataset.action;
+        if (action === 'expand') {
+            toggleChartExpand(actionEl.dataset.target);
+            return;
+        }
         const item = actionEl.closest('.rec-item');
         const id = item ? item.dataset.id : null;
         if (item) {
             ev.stopPropagation();
         }
         await handleRecordingAction(action, id);
+    });
+    document.addEventListener('keydown', ev => {
+        if (ev.key === 'Escape') {
+            toggleChartExpand('liveChartPanel', false);
+            toggleChartExpand('recordingChartPanel', false);
+        }
     });
 
     window.addEventListener('beforeunload', ev => {
