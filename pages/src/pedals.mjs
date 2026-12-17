@@ -5,6 +5,10 @@ import {
 } from './dh-common.mjs';
 import { createWebBluetoothCentral } from './ble.mjs';
 import { DualRecorder, recordingToCsv, recordingToJson } from './dualrec.mjs';
+const [echarts, theme] = await Promise.all([
+    import('/pages/deps/src/echarts.mjs'),
+    import('/pages/src/echarts-sauce-theme.mjs'),
+]);
 
 const doc = document.documentElement;
 
@@ -35,6 +39,115 @@ const STOP_TEXT = {
 let statusMessage = '';
 let wakeLock = null;
 let externalUrl = null;
+let liveChart = null;
+let recordingChart = null;
+let liveWindowS = 60;
+let liveChartLast = 0;
+let currentRecording = null;
+
+function resizeCharts() {
+    liveChart?.resize();
+    recordingChart?.resize();
+}
+
+function renderLiveChart(snap, force = false) {
+    if (!liveChart) return;
+    const now = Date.now();
+    if (!force && now - liveChartLast < 500) return;
+    liveChartLast = now;
+    const start = now - liveWindowS * 1000;
+    const points = (snap.history || []).filter(h => h.at >= start && h.at <= now + 250);
+    const pedalData = points.map(h => [Math.round((h.at - now) / 100) / 10, h.pedal]);
+    const zwiftData = points.map(h => [Math.round((h.at - now) / 100) / 10, h.zwift]);
+    liveChart.setOption({
+        animation: false,
+        grid: {left: 40, right: 10, top: 8, bottom: 20},
+        tooltip: {
+            trigger: 'axis',
+            formatter: params => {
+                if (!params || !params.length) return '';
+                const secs = Math.round(-params[0].value[0]);
+                const lines = [`${secs}s ago`];
+                for (const p of params) {
+                    const value = p.value?.[1];
+                    lines.push(`${p.marker}${p.seriesName}: ${value == null ? '-' : Math.round(value) + ' W'}`);
+                }
+                return lines.join('<br>');
+            },
+        },
+        xAxis: {
+            type: 'value',
+            min: -liveWindowS,
+            max: 0,
+            splitLine: {show: false},
+            axisLabel: {formatter: value => `${Math.round(value)}s`},
+        },
+        yAxis: {type: 'value', min: 0, splitNumber: 2},
+        series: [
+            {name: 'Pedals', type: 'line', showSymbol: false, data: pedalData,
+                color: '#ff8a65', lineStyle: {width: 2}},
+            {name: 'Zwift', type: 'line', showSymbol: false, data: zwiftData,
+                color: '#64b5f6', lineStyle: {width: 2}},
+        ],
+    }, {lazyUpdate: true});
+}
+
+function showRecordingChart(recording) {
+    if (!recording) return;
+    currentRecording = recording;
+    const panel = byId('recordingChartPanel');
+    panel.style.display = '';
+    setText(byId('recordingChartName'), recording.name || '');
+    if (!recordingChart) {
+        recordingChart = echarts.init(byId('recordingChart'), 'sauce', {renderer: 'svg'});
+    }
+    const samples = recording.samples || [];
+    const t = samples.map(s => s.t);
+    const pedal = samples.map(s => s.pedalPower);
+    const zwift = samples.map(s => s.zwiftPower);
+    const balance = samples.map(s => s.balanceLeft);
+    recordingChart.setOption({
+        animation: false,
+        tooltip: {
+            trigger: 'axis',
+            formatter: params => {
+                if (!params || !params.length) return '';
+                const lines = [`t = ${fmtClock(Number(params[0].axisValue))}`];
+                for (const p of params) {
+                    const unit = p.seriesName.includes('Balance') ? ' %' : ' W';
+                    lines.push(`${p.marker}${p.seriesName}: ` +
+                        `${p.value == null ? '-' : Math.round(p.value * 10) / 10 + unit}`);
+                }
+                return lines.join('<br>');
+            },
+        },
+        legend: {data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'], top: 0, textStyle: {fontSize: 10}},
+        grid: {left: 40, right: 40, top: 26, bottom: 46},
+        xAxis: {
+            type: 'category',
+            data: t,
+            boundaryGap: false,
+            axisLabel: {formatter: value => fmtClock(Number(value))},
+        },
+        yAxis: [
+            {type: 'value', min: 0, name: 'W', splitNumber: 3},
+            {type: 'value', min: 0, max: 100, name: '%', splitLine: {show: false}},
+        ],
+        dataZoom: [
+            {type: 'inside', xAxisIndex: 0},
+            {type: 'slider', xAxisIndex: 0, height: 14, bottom: 4},
+        ],
+        series: [
+            {name: 'Pedals (W)', type: 'line', showSymbol: false, data: pedal,
+                color: '#ff8a65', lineStyle: {width: 2}},
+            {name: 'Zwift (W)', type: 'line', showSymbol: false, data: zwift,
+                color: '#64b5f6', lineStyle: {width: 2}},
+            {name: 'Balance L (%)', type: 'line', yAxisIndex: 1, showSymbol: false,
+                data: balance, color: '#81c784', lineStyle: {type: 'dashed', width: 1}},
+        ],
+    }, {notMerge: true});
+    requestAnimationFrame(() => recordingChart.resize());
+}
 
 /** URL der Seite im System-Browser (localhost = sicherer Kontext fuer Web Bluetooth). */
 async function resolveExternalUrl() {
@@ -246,6 +359,11 @@ function render(snap = recorder.snapshot()) {
     }
 
     // Aufnahme-Status
+    byId('liveBtn30').classList.toggle('active', liveWindowS === 30);
+    byId('liveBtn60').classList.toggle('active', liveWindowS === 60);
+    setText(byId('liveWindowLabel'), String(liveWindowS));
+    renderLiveChart(snap);
+
     const recording = snap.phase === 'recording';
     byId('startBtn').style.display = recording ? 'none' : '';
     byId('stopBtn').style.display = recording ? '' : 'none';
@@ -316,6 +434,7 @@ async function refreshRecordings() {
             <div class="rec-name">${common.sanitize(item.name || '-')}</div>
             <div class="rec-meta">${common.sanitize(meta.join(' · '))}</div>
             <div class="rec-actions">
+                <a data-action="chart" title="Show chart">Chart</a>
                 <a data-action="export-json" title="Download JSON">JSON</a>
                 <a data-action="export-csv" title="Download CSV">CSV</a>
                 <a class="danger" data-action="delete" title="Delete recording">Delete</a>
@@ -343,9 +462,15 @@ function releaseWakeLock() {
     wakeLock = null;
 }
 
-async function handleRecordingAction(action, id) {
+async function handleRecordingAction(action, id, actionEl = null) {
     if (action === 'refresh') {
         await refreshRecordings();
+        return;
+    }
+    if (action === 'live-window') {
+        liveWindowS = Number(actionEl?.dataset.window) || 60;
+        renderLiveChart(recorder.snapshot(), true);
+        render();
         return;
     }
     if (action === 'connect') {
@@ -392,6 +517,9 @@ async function handleRecordingAction(action, id) {
         await recorder.persist();
         setStatus('Recording stopped and saved.');
         await refreshRecordings();
+        if (recorder.endedRecord) {
+            showRecordingChart(recorder.endedRecord);
+        }
         return;
     }
     // Aufnahmen-Liste
@@ -402,6 +530,16 @@ async function handleRecordingAction(action, id) {
             await refreshRecordings();
             setStatus('Recording deleted.');
         }
+        return;
+    }
+    if (action === 'chart') {
+        const recording = await recorder.store.get(id);
+        if (!recording) {
+            setStatus('Recording not found.');
+            return;
+        }
+        showRecordingChart(recording);
+        byId('recordingChartPanel').scrollIntoView({block: 'nearest'});
         return;
     }
     if (action === 'export-json' || action === 'export-csv') {
@@ -441,6 +579,10 @@ export async function main() {
     setInterval(() => recorder.update(), 250);
     setInterval(() => render(), 500);
 
+    echarts.registerTheme('sauce', theme.getTheme('dynamic'));
+    liveChart = echarts.init(byId('liveChart'), 'sauce', {renderer: 'svg'});
+    addEventListener('resize', resizeCharts);
+
     document.addEventListener('click', async ev => {
         const actionEl = ev.target.closest('[data-action]');
         if (!actionEl) return;
@@ -451,7 +593,7 @@ export async function main() {
         if (item) {
             ev.stopPropagation();
         }
-        await handleRecordingAction(action, id);
+        await handleRecordingAction(action, id, actionEl);
     });
 
     window.addEventListener('beforeunload', ev => {

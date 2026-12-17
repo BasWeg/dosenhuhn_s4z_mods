@@ -10,7 +10,7 @@ const STORE_NAME = 'recordings';
 const PEDAL_GAP_MS = 3000;
 const NO_POWER_TIMEOUT_MS = 30 * 60 * 1000;
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
-const HISTORY_POINTS = 120;
+const HISTORY_POINTS = 240;  // 60 s bei 4-Hz-Tick
 
 /** Rolling average over a time window (default 3 s). */
 export class RollingAverage {
@@ -738,6 +738,7 @@ export class DualRecorder {
             delta: this.delta,
             heartRate: this.heartRate,
             zwiftCadence: this.zwiftCadenceLive,
+            history: this.history.slice(),
             sampleCount: this.sampleCount,
             recording: this.recording ? {
                 id: this.recording.id,

@@ -221,6 +221,33 @@
                 font-size: 0.72em;
                 opacity: 0.6;
             }
+            .chart {
+                width: 100%;
+                height: 112px;
+            }
+            .chart.recording {
+                height: 190px;
+            }
+            .chart-header {
+                display: flex;
+                align-items: center;
+                gap: 0.35em;
+                font-size: 0.62em;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                opacity: 0.8;
+                font-variant: all-small-caps;
+            }
+            .chart-header .grow {
+                flex: 1 1 auto;
+            }
+            .std.button.small {
+                padding: 0.1em 0.45em;
+                font-size: 0.68em;
+            }
+            .std.button.active {
+                background: rgba(255, 255, 255, 0.35);
+            }
         </style>
     </head>
     <body>
@@ -252,6 +279,15 @@
                 <div id="browserHintText" style="font-size:0.78em; line-height:1.35;"></div>
                 <div id="browserHintUrl" style="font-size:0.68em; opacity:0.75; margin:0.2em 0; word-break:break-all; white-space:pre-line;"></div>
                 <div class="std button primary" id="openBrowserBtn" data-action="open-browser">Open in browser</div>
+            </div>
+
+            <div class="panel">
+                <div class="chart-header">
+                    <span class="grow">Live · last <span id="liveWindowLabel">60</span> s</span>
+                    <div class="std button small" id="liveBtn30" data-action="live-window" data-window="30">30 s</div>
+                    <div class="std button small" id="liveBtn60" data-action="live-window" data-window="60">60 s</div>
+                </div>
+                <div id="liveChart" class="chart"></div>
             </div>
 
             <div class="live-grid">
@@ -315,6 +351,13 @@
             </div>
 
             <div id="demo"></div>
+
+            <div class="panel" id="recordingChartPanel" style="display:none">
+                <div class="chart-header">
+                    <span class="grow">Recording · <span id="recordingChartName"></span></span>
+                </div>
+                <div id="recordingChart" class="chart recording"></div>
+            </div>
 
             <hr>
 
