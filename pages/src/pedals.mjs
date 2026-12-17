@@ -711,10 +711,10 @@ async function refreshRecordings() {
             <div class="rec-name">${common.sanitize(item.name || '-')}</div>
             <div class="rec-meta">${common.sanitize(meta.join(' · '))}</div>
             <div class="rec-actions">
-                <a data-action="chart" title="Show chart">Chart</a>
-                <a data-action="export-json" title="Download JSON">JSON</a>
-                <a data-action="export-csv" title="Download CSV">CSV</a>
-                <a class="danger" data-action="delete" title="Delete recording">Delete</a>
+                <button type="button" data-action="chart" title="Show chart"><ms>area_chart</ms>Chart</button>
+                <button type="button" data-action="export-json" title="Download JSON"><ms>download</ms>JSON</button>
+                <button type="button" data-action="export-csv" title="Download CSV"><ms>table</ms>CSV</button>
+                <button type="button" class="danger" data-action="delete" title="Delete recording"><ms>delete_forever</ms>Delete</button>
             </div>
         </div>`;
     }).join('');

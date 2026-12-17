@@ -242,17 +242,38 @@
             }
             .rec-item .rec-actions {
                 display: flex;
-                gap: 0.7em;
-                font-size: 0.82em;
-                margin-top: 0.25em;
+                flex-wrap: wrap;
+                gap: 0.4em;
+                margin-top: 0.4em;
             }
-            .rec-item .rec-actions a {
+            .rec-item .rec-actions button {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.25em;
+                padding: 0.22em 0.6em;
+                border-radius: 0.35em;
+                border: 1px solid rgba(255, 255, 255, 0.25);
+                background: rgba(255, 255, 255, 0.14);
+                color: inherit;
+                font: inherit;
+                font-size: 0.78em;
+                font-weight: 600;
+                line-height: 1.15;
                 cursor: pointer;
-                text-decoration: underline;
-                opacity: 0.95;
+                white-space: nowrap;
             }
-            .rec-item .rec-actions a.danger {
-                color: #ff8a80;
+            .rec-item .rec-actions button:hover {
+                background: rgba(255, 255, 255, 0.28);
+            }
+            .rec-item .rec-actions button ms {
+                font-size: 1.1em;
+            }
+            .rec-item .rec-actions button.danger {
+                background: rgba(200, 50, 50, 0.6);
+                border-color: rgba(255, 120, 120, 0.55);
+            }
+            .rec-item .rec-actions button.danger:hover {
+                background: rgba(220, 60, 60, 0.8);
             }
             .rec-empty {
                 font-size: 0.82em;
