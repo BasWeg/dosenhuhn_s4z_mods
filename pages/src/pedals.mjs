@@ -50,7 +50,6 @@ let wakeLock = null;
 let externalUrl = null;
 let liveChart = null;
 let recordingChart = null;
-let elevationChart = null;
 const LIVE_WINDOW_S = 60;
 let liveChartLast = 0;
 let armed = false;
@@ -58,7 +57,6 @@ let armed = false;
 function resizeCharts() {
     liveChart?.resize();
     recordingChart?.resize();
-    elevationChart?.resize();
 }
 
 function currentSettings() {
@@ -291,6 +289,16 @@ function showRecordingChart(recording) {
     const pedal = samples.map(s => s.pedalPower);
     const zwift = samples.map(s => s.zwiftPower);
     const balance = samples.map(s => s.balanceLeft);
+    const altitude = samples.map(s => (s.altitude != null && Number.isFinite(s.altitude)) ?
+        Math.round(s.altitude * 10) / 10 : null);
+    const altValues = altitude.filter(v => v !== null);
+    let altMin = 0;
+    let altMax = 1;
+    if (altValues.length) {
+        altMin = Math.floor(Math.min(...altValues) - 5);
+        altMax = Math.ceil(Math.max(...altValues) + 5);
+        if (altMax - altMin < 10) altMax = altMin + 10;
+    }
     recordingChart.setOption({
         animation: false,
         tooltip: {
@@ -301,6 +309,7 @@ function showRecordingChart(recording) {
                 const sample = samples[index] || {};
                 const lines = [`t = ${fmtClock(Number(params[0].axisValue))}`];
                 for (const p of params) {
+                    if (p.seriesName === 'Altitude') continue;
                     const unit = p.seriesName.includes('Balance') ? ' %' : ' W';
                     lines.push(`${p.marker}${p.seriesName}: ` +
                         `${p.value == null ? '-' : Math.round(p.value * 10) / 10 + unit}`);
@@ -323,80 +332,27 @@ function showRecordingChart(recording) {
         yAxis: [
             {type: 'value', min: 0, name: 'W', splitNumber: 3},
             {type: 'value', min: 0, max: 100, name: '%', splitLine: {show: false}},
+            {type: 'value', min: altMin, max: altMax, show: false, splitLine: {show: false}},
         ],
         dataZoom: [
             {type: 'inside', xAxisIndex: 0},
             {type: 'slider', xAxisIndex: 0, height: 14, bottom: 4},
         ],
         series: [
+            {name: 'Altitude', type: 'line', yAxisIndex: 2, showSymbol: false, silent: true,
+                data: altitude, color: '#9ccc65', z: 1,
+                lineStyle: {width: 1, opacity: 0.5}, areaStyle: {opacity: 0.18}},
             {name: 'Pedals (W)', type: 'line', showSymbol: false, data: pedal,
-                color: '#ff8a65', lineStyle: {width: 2}},
+                color: '#ff8a65', lineStyle: {width: 2}, z: 3},
             {name: 'Zwift (W)', type: 'line', showSymbol: false, data: zwift,
-                color: '#64b5f6', lineStyle: {width: 2}},
+                color: '#64b5f6', lineStyle: {width: 2}, z: 3},
             {name: 'Balance L (%)', type: 'line', yAxisIndex: 1, showSymbol: false,
-                data: balance, color: '#81c784', lineStyle: {type: 'dashed', width: 1}},
+                data: balance, color: '#81c784', lineStyle: {type: 'dashed', width: 1}, z: 2},
         ],
     }, {notMerge: true});
-    updateElevationChart(samples);
-    requestAnimationFrame(() => {
-        recordingChart.resize();
-        elevationChart?.resize();
-    });
+    requestAnimationFrame(() => recordingChart.resize());
 }
 
-function updateElevationChart(samples) {
-    const wrap = byId('elevationPanel');
-    const points = samples
-        .filter(s => s.distance != null && s.altitude != null &&
-            Number.isFinite(s.distance) && Number.isFinite(s.altitude))
-        .map(s => [Math.round(s.distance / 10) / 100, Math.round(s.altitude * 10) / 10]);
-    if (points.length < 2) {
-        wrap.style.display = 'none';
-        return;
-    }
-    wrap.style.display = '';
-    if (!elevationChart) {
-        elevationChart = echarts.init(byId('elevationChart'), 'sauce', {renderer: 'svg'});
-    }
-    const altitudes = points.map(p => p[1]);
-    const minAlt = Math.floor(Math.min(...altitudes) - 5);
-    const maxAlt = Math.ceil(Math.max(...altitudes) + 5);
-    elevationChart.setOption({
-        animation: false,
-        grid: {left: 46, right: 14, top: 10, bottom: 22},
-        tooltip: {
-            trigger: 'axis',
-            formatter: params => {
-                if (!params || !params.length) return '';
-                const [km, alt] = params[0].value;
-                return `${Number(km).toFixed(2)} km · ${Math.round(alt)} m`;
-            },
-        },
-        xAxis: {
-            type: 'value',
-            min: 0,
-            max: Math.max(points[points.length - 1][0], 0.1),
-            splitLine: {show: false},
-            axisLabel: {formatter: v => `${Number(v).toFixed(1)}`, fontSize: 11},
-        },
-        yAxis: {
-            type: 'value',
-            min: minAlt,
-            max: maxAlt,
-            splitNumber: 2,
-            axisLabel: {formatter: v => `${Math.round(v)}`, fontSize: 11},
-        },
-        series: [{
-            name: 'Altitude',
-            type: 'line',
-            showSymbol: false,
-            data: points,
-            color: '#9ccc65',
-            lineStyle: {width: 1.5},
-            areaStyle: {opacity: 0.25},
-        }],
-    }, {notMerge: true});
-}
 
 /** URL der Seite im System-Browser (localhost = sicherer Kontext fuer Web Bluetooth). */
 async function resolveExternalUrl() {
