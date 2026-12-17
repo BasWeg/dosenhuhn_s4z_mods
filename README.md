@@ -49,7 +49,7 @@ This window connects directly to your power pedals (Cycling Power Service, Web B
 - **Export**: JSON or CSV per recording (columns: `t, pedal_power_w, pedal_cadence_rpm, balance_left_pct, zwift_power_w, zwift_heart_rate_bpm, zwift_cadence_rpm, speed_ms`).
 - **Summary**: average pedal vs. Zwift power, mean delta/mean absolute delta, best efforts (5 s/1 min/5 min/20 min) for both, average L/R balance.
 
-Requires Web Bluetooth in the Sauce window (Chromium/Electron with Bluetooth enabled). The window is meant for dual-recording checks (pedals vs. Zwift).
+Requires Web Bluetooth, which Sauce's own Electron windows do not provide. When the window is opened inside Sauce it therefore shows an "Open in browser" button: it opens the same page in the system browser (Chrome/Edge) via `http://localhost:<webServerPort>`, which is a secure context for Web Bluetooth. The page talks to Sauce over the normal web/RPC connection, so live values, recording and export all work there. The window is meant for dual-recording checks (pedals vs. Zwift).
 
 #### groups
 The groups mod shows the team badge from the watched rider and teammates left of the bubbles. In zoomed view it will always show as first line <power> or <power/kg> and draft. For the second line it is possible to choose wBal. The colors of the subgroup ring around the group number (categories A-E) can be changed in the groups settings (enable "Use custom colors" first; otherwise the default colors are used).

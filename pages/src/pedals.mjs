@@ -22,7 +22,7 @@ const recorder = new DualRecorder();
 const PROBLEM_TEXT = {
     trainer: 'That device is a trainer, not a power meter. Pick your pedals.',
     'no-power': 'That device has no cycling power service.',
-    unsupported: 'Web Bluetooth is not available in this window.',
+    unsupported: 'Web Bluetooth is not available in this window. Open it in Chrome/Edge on this PC.',
     connect: 'Connection failed. Wake the pedals by pedalling, then try again.',
 };
 
@@ -34,6 +34,56 @@ const STOP_TEXT = {
 
 let statusMessage = '';
 let wakeLock = null;
+let externalUrl = null;
+
+/** URL der Seite im System-Browser (localhost = sicherer Kontext fuer Web Bluetooth). */
+async function resolveExternalUrl() {
+    if (externalUrl) return externalUrl;
+    let serverUrl = null;
+    try {
+        serverUrl = await common.rpc.getWebServerURL();
+    } catch (e) {
+        console.warn('Could not get web server URL', e);
+    }
+    let file = '/mods/dosenhuhn_s4z_mods/pages/pedals.html';
+    try {
+        const manifests = await common.rpc.getWebWindowManifests();
+        const desc = manifests.find(x => x.type === 'dosenhuhn_s4z_mods-dosenhuhn-pedals');
+        if (desc?.file) file = desc.file;
+    } catch (e) {
+        console.warn('Could not get window manifests', e);
+    }
+    if (!serverUrl) {
+        externalUrl = `${location.origin}${file}`;
+        return externalUrl;
+    }
+    try {
+        const url = new URL(serverUrl);
+        const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if (!loopback && url.protocol === 'http:') {
+            // Web Bluetooth verlangt einen sicheren Kontext; auf demselben Rechner ist localhost das.
+            url.hostname = 'localhost';
+        }
+        externalUrl = `${url.origin}${file}`;
+    } catch {
+        externalUrl = `${serverUrl}${file}`;
+    }
+    return externalUrl;
+}
+
+function openExternal(url) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.setAttribute('external', '');
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    try {
+        link.click();
+    } finally {
+        link.remove();
+    }
+}
 
 function setText(el, text) {
     if (el && el._text !== text) {
@@ -125,6 +175,9 @@ function render(snap = recorder.snapshot()) {
     }
     setText(byId('deviceStatus'), deviceText);
     setText(byId('deviceMeta'), metaText);
+
+    const showBrowserHint = !btAvailable && !!window.isElectron;
+    byId('browserHint').style.display = showBrowserHint ? '' : 'none';
 
     byId('connectBtn').style.display = !meter ? '' : 'none';
     byId('connectBtn').classList.toggle('disabled', !btAvailable || !!snap.connecting || snap.phase === 'recording');
@@ -273,6 +326,12 @@ async function handleRecordingAction(action, id) {
             snap.problem ? (PROBLEM_TEXT[snap.problem] || 'Connection failed.') : '');
         return;
     }
+    if (action === 'open-browser') {
+        const url = await resolveExternalUrl();
+        openExternal(url);
+        setStatus(`Opened in browser: ${url}`);
+        return;
+    }
     if (action === 'reconnect') {
         await recorder.reconnectMeter();
         setStatus(recorder.meter?.link === 'connected' ? 'Pedals reconnected.' : 'Reconnect failed.');
@@ -342,7 +401,7 @@ export async function main() {
             cadence: watching.state?.cadence,
             speed: watching.state?.speed,
         });
-    }, {source: 'pedalsZwift'});
+    });
 
     recorder.subscribe(() => render());
     setInterval(() => recorder.update(), 250);
@@ -381,6 +440,11 @@ export async function main() {
 
     if (!central.isAvailable()) {
         setStatus(PROBLEM_TEXT.unsupported);
+        if (window.isElectron) {
+            resolveExternalUrl().then(url => {
+                setText(byId('browserHintUrl'), url);
+            }).catch(() => undefined);
+        }
     }
     render();
     await refreshRecordings();
