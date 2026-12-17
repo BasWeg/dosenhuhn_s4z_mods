@@ -51,6 +51,8 @@ This window connects directly to your power pedals (Cycling Power Service, Web B
 
 Requires Web Bluetooth, which Sauce's own Electron windows do not provide. When the window is opened inside Sauce it therefore shows an "Open in browser" button: it opens the same page in the system browser (Chrome/Edge) via `http://localhost:<webServerPort>`, which is a secure context for Web Bluetooth. The page talks to Sauce over the normal web/RPC connection, so live values, recording and export all work there. The window is meant for dual-recording checks (pedals vs. Zwift).
 
+Web Bluetooth only works in a secure context: `http://localhost:<port>` or HTTPS. Accessing Sauce via its LAN IP (`http://192.168.x.x:1080`) is plain HTTP and not a secure context, so Chrome hides `navigator.bluetooth` there. Options: use the localhost URL on the same PC, or add the LAN origin under `chrome://flags/#unsafely-treat-insecure-origin-as-secure` and relaunch Chrome, or put `key.pem`/`cert.pem` into Sauce's `https/` folder (Sauce then serves HTTPS on port+1) with a trusted certificate.
+
 #### groups
 The groups mod shows the team badge from the watched rider and teammates left of the bubbles. In zoomed view it will always show as first line <power> or <power/kg> and draft. For the second line it is possible to choose wBal. The colors of the subgroup ring around the group number (categories A-E) can be changed in the groups settings (enable "Use custom colors" first; otherwise the default colors are used).
 

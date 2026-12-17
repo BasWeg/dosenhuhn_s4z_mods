@@ -176,8 +176,35 @@ function render(snap = recorder.snapshot()) {
     setText(byId('deviceStatus'), deviceText);
     setText(byId('deviceMeta'), metaText);
 
-    const showBrowserHint = !btAvailable && !!window.isElectron;
+    const showBrowserHint = !btAvailable;
     byId('browserHint').style.display = showBrowserHint ? '' : 'none';
+    if (showBrowserHint) {
+        byId('openBrowserBtn').style.display = window.isElectron ? '' : 'none';
+        if (window.isElectron) {
+            setText(byId('browserHintText'),
+                'Web Bluetooth is not available inside Sauce windows. Open this page in Chrome or Edge '
+                + 'on this PC (localhost is a secure context for Web Bluetooth):');
+        } else if (window.isSecureContext === false) {
+            setText(byId('browserHintText'),
+                `Web Bluetooth needs a secure context. ${location.origin} is HTTP on a LAN IP, `
+                + 'so the browser disables it. Open the localhost URL below on this PC, or add '
+                + `${location.origin} to chrome://flags/#unsafely-treat-insecure-origin-as-secure `
+                + 'and relaunch the browser (or serve HTTPS with a trusted certificate).');
+            try {
+                const local = new URL(location.href);
+                if (local.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(local.hostname)) {
+                    local.hostname = 'localhost';
+                    setText(byId('browserHintUrl'), local.toString());
+                }
+            } catch {
+                // ignore
+            }
+        } else {
+            setText(byId('browserHintText'),
+                'Web Bluetooth is not available in this browser. Use Chrome or Edge on desktop/Android '
+                + '(or Bluefy on iOS).');
+        }
+    }
 
     byId('connectBtn').style.display = !meter ? '' : 'none';
     byId('connectBtn').classList.toggle('disabled', !btAvailable || !!snap.connecting || snap.phase === 'recording');
