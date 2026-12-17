@@ -1,7 +1,7 @@
 import * as common from '/pages/src/common.mjs';
 import {
     initWindowChrome, setBackground, initGameConnection,
-    initSettingsReactions, createElementCache, setHTML,
+    initSettingsReactions, createElementCache, setHTML, ensureSettingsDefaults,
 } from './dh-common.mjs';
 import { createWebBluetoothCentral } from './ble.mjs';
 import { DualRecorder, recordingToCsv, recordingToJson, summarizeRecording } from './dualrec.mjs';
@@ -12,7 +12,7 @@ const [echarts, theme] = await Promise.all([
 
 const doc = document.documentElement;
 
-common.settingsStore.setDefault({
+ensureSettingsDefaults({
     overlayMode: false,
     solidBackground: false,
     backgroundColor: '#00ff00',

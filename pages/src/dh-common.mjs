@@ -72,6 +72,16 @@ export function initSettingsReactions(doc, handler) {
     });
 }
 
+// Sauce SettingsStore.setDefault() greift nur, solange noch keine Settings
+// gespeichert sind. Damit neue Keys auch bei bestehenden Settings ihre Defaults
+// bekommen, wird jeder fehlende Key einzeln gesetzt.
+export function ensureSettingsDefaults(defaults, store = common.settingsStore) {
+    store.setDefault(defaults);
+    for (const [key, value] of Object.entries(defaults)) {
+        store.get(key, value);
+    }
+}
+
 export const unit = x => `<abbr class="unit">${x}</abbr>`;
 
 // Einheitliche Werte-Formatter. multiline=true zeigt Wert und Einheit in zwei

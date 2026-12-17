@@ -1,5 +1,6 @@
 import * as sauce from '/pages/src/../../shared/sauce/index.mjs';
 import * as common from '/pages/src/common.mjs';
+import { ensureSettingsDefaults } from './dh-common.mjs';
 
 
 const L = sauce.locale;
@@ -15,7 +16,7 @@ let behindEl;
 let containerEl;
 const doc = document.documentElement;
 
-common.settingsStore.setDefault({
+ensureSettingsDefaults({
     detectAttacks: true,
     maxAhead: 4,
     maxBehind: 2,
