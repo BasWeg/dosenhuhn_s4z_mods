@@ -1,5 +1,6 @@
 //const sauce = await import(`/pages/src/../../shared/sauce/index.mjs`);
 const common = await import(`/pages/src/common.mjs`);
+import { resolveCpAndAwc } from './cpModel.mjs';
 const page = location.pathname.split('/').at(-1).split('.')[0];
 console.log(page);
 var queue =[];
@@ -50,6 +51,17 @@ async function myFunction() {
     tbody.innerHTML = _html;
   }
 
+// Ermittelt CP und W' aus rider.power. Bevorzugt vollstaendige API-Werte (CP/AWC),
+// sonst Morton-3P-Schaetzung aus der Best-Effort-Kurve (w30..w1200).
+function resolveFromPower(power) {
+    const { cp, awc, source } = resolveCpAndAwc(power);
+    return {
+        Wbal: Math.round(awc ?? 20000),
+        CP: Math.round(cp ?? 200),
+        Source: source === 'none' ? 'default' : source,
+    };
+}
+
 async function processFiles(e) {
     type = "wbal_jupdate";
     var file = e.target.files[0];
@@ -66,7 +78,14 @@ async function processFiles(e) {
         try
         {
             for (let rider of json_content){
-                iqueue.push({athleteId:rider.athleteId, Wbal:Math.round(rider.wPrime ?? 20000), CP:Math.round(rider.cp ?? 200)});
+                const power = resolveFromPower(rider.power);
+                const hasExplicit = rider.wPrime != null || rider.cp != null;
+                iqueue.push({
+                    athleteId:rider.athleteId,
+                    Wbal:Math.round(rider.wPrime ?? power.Wbal),
+                    CP:Math.round(rider.cp ?? power.CP),
+                    Source:hasExplicit ? 'json' : power.Source
+                });
             }
         }
         catch 
@@ -110,7 +129,7 @@ async function doFetchTeamData(team){
         console.log(tname);
         for (let rider of myjson.riders){
             //document.getElementById("demo").innerHTML = "Fetching: " + rider?.riderId + " - " + rider?.name + " - WBAL:" + Math.round(rider?.power?.AWC ?? 20000);
-            iqueue.push({athleteId:rider?.riderId, Wbal:Math.round(rider?.power?.AWC ?? 20000), CP:Math.round(rider?.power?.CP ?? 200)});
+            iqueue.push({athleteId:rider?.riderId, ...resolveFromPower(rider?.power)});
         }
         document.getElementById("update_btn").style = "visibility:visible";
         document.getElementById("fetch_descr").textContent = tname;
@@ -168,7 +187,7 @@ async function doFetchEventData(event){
             //console.log(tname);
             for (let rider of pen.riders){
                 //document.getElementById("demo").innerHTML = "Fetching: " + rider?.riderId + " - " + rider?.name + " - WBAL:" + Math.round(rider?.power?.AWC ?? 20000);
-                iqueue.push({athleteId:rider?.riderId, Wbal:Math.round(rider?.power?.AWC ?? 20000), CP:Math.round(rider?.power?.CP ?? 200)});
+                iqueue.push({athleteId:rider?.riderId, ...resolveFromPower(rider?.power)});
             }
         } 
         document.getElementById("update_btn").style = "visibility:visible";
@@ -205,7 +224,7 @@ var headers = new Headers({
     if (myjson?.type){ 
     // eslint-disable-next-line no-prototype-builtins
                 //document.getElementById("demo").innerHTML = "Fetching: " + rider?.riderId + " - " + rider?.name + " - WBAL:" + Math.round(rider?.power?.AWC ?? 20000);
-        iqueue.push({athleteId:zwiftid, Wbal:Math.round(myjson?.wPrime ?? 20000), CP:Math.round(myjson?.ftp ?? 200)});
+        iqueue.push({athleteId:zwiftid, Wbal:Math.round(myjson?.wPrime ?? 20000), CP:Math.round(myjson?.ftp ?? 200), Source:'intervals'});
         document.getElementById("update_btn").style = "visibility:visible";
         document.getElementById("fetch_descr").textContent = `FTP: ${myjson?.ftp} - WPrime: ${myjson?.wPrime} `;
         generateTable(iqueue);
