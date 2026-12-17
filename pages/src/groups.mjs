@@ -33,7 +33,21 @@ common.settingsStore.setDefault({
     hideHeader: false,
     labelAngle: 50,
     horizLTR: true,
+    subgroupColorA: '#d93826',
+    subgroupColorB: '#44d926',
+    subgroupColorC: '#19e6e6',
+    subgroupColorD: '#e6e619',
+    subgroupColorE: '#8019e6',
 });
+
+// Zuordnung Settings-Key -> CSS-Variable fuer die Farben des Subgroup-Rings.
+const SUBGROUP_COLOR_SETTINGS = [
+    ['subgroupColorA', '--dh-subgroup-A-color'],
+    ['subgroupColorB', '--dh-subgroup-B-color'],
+    ['subgroupColorC', '--dh-subgroup-C-color'],
+    ['subgroupColorD', '--dh-subgroup-D-color'],
+    ['subgroupColorE', '--dh-subgroup-E-color'],
+];
 
 // XXX Need a migration system.
 common.settingsStore.get('groupsPrimaryField', 'power');
@@ -673,6 +687,15 @@ function setStyles() {
     }
     if (settings.labelAngle != null) {
         doc.style.setProperty('--label-angle', settings.labelAngle);
+    }
+    const current = common.settingsStore.get();
+    for (const [key, cssVar] of SUBGROUP_COLOR_SETTINGS) {
+        const color = current[key];
+        if (color) {
+            doc.style.setProperty(cssVar, color);
+        } else {
+            doc.style.removeProperty(cssVar);
+        }
     }
     setMaxPositions();
 }

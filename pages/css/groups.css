@@ -187,11 +187,11 @@ html.horizontal #meta {
   --rim-color: #666a;
   --rim-color: #6668;
   --rim-border-color: #0004;
-  --subgroup-A-color: hsl(6deg 70% 50%);
-  --subgroup-B-color: hsl(110deg 70% 50%);
-  --subgroup-C-color: hsl(180deg 80% 50%);
-  --subgroup-D-color: hsl(60deg 80% 50%);
-  --subgroup-E-color: hsl(270deg 80% 50%);
+  --subgroup-A-color: var(--dh-subgroup-A-color, hsl(6deg 70% 50%));
+  --subgroup-B-color: var(--dh-subgroup-B-color, hsl(110deg 70% 50%));
+  --subgroup-C-color: var(--dh-subgroup-C-color, hsl(180deg 80% 50%));
+  --subgroup-D-color: var(--dh-subgroup-D-color, hsl(60deg 80% 50%));
+  --subgroup-E-color: var(--dh-subgroup-E-color, hsl(270deg 80% 50%));
   display: flex;
   align-items: center;
   justify-content: center;
