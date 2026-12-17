@@ -282,7 +282,6 @@
             .chart {
                 width: 100%;
                 height: 130px;
-                font-size: var(--chart-font-size, 14px);
             }
             .chart.recording {
                 height: 260px;
@@ -301,12 +300,19 @@
                 flex: 1 1 auto;
             }
             .std.button.chart-btn {
-                padding: 0.08em 0.35em;
-                font-size: 0.72em;
+                padding: 0.18em 0.5em;
+                font-size: 0.8em;
                 line-height: 1.1;
+                background: rgba(255, 255, 255, 0.28);
+                border: 1px solid rgba(255, 255, 255, 0.6);
+                color: #fff;
+            }
+            .std.button.chart-btn:hover {
+                background: rgba(255, 255, 255, 0.45);
             }
             .std.button.chart-btn ms {
-                font-size: 1.15em;
+                font-size: 1.2em;
+                opacity: 1;
             }
             .panel.expanded {
                 position: fixed;

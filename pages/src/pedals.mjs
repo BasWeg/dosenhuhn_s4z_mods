@@ -54,6 +54,7 @@ let recordingChart = null;
 const LIVE_WINDOW_S = 60;
 let liveChartLast = 0;
 let armed = false;
+let shownRecording = null;
 
 function resizeCharts() {
     liveChart?.resize();
@@ -62,6 +63,11 @@ function resizeCharts() {
 
 function currentSettings() {
     return common.settingsStore.get();
+}
+
+function chartFont() {
+    const raw = Number(currentSettings().chartFontPx);
+    return Number.isFinite(raw) && raw > 0 ? Math.min(30, Math.max(6, raw)) : 14;
 }
 
 function minutesToMs(value, fallbackMinutes) {
@@ -83,9 +89,6 @@ function applySettings() {
     const settings = currentSettings();
     const fontScale = Number(settings.fontScale) || 1;
     doc.style.fontSize = `${(4.6 * fontScale).toFixed(2)}mm`;
-    const chartFont = Number(settings.chartFontPx);
-    const chartFontPx = Number.isFinite(chartFont) && chartFont > 0 ? Math.min(30, Math.max(6, chartFont)) : 14;
-    doc.style.setProperty('--chart-font-size', `${chartFontPx}px`);
     const showLive = settings.showLiveChart !== false;
     byId('liveChartPanel').style.display = showLive ? '' : 'none';
     if (showLive) {
@@ -265,12 +268,18 @@ function renderLiveChart(snap, force = false) {
     const points = (snap.history || []).filter(h => h.at >= start && h.at <= now + 250);
     const pedalData = points.map(h => [Math.round((h.at - now) / 100) / 10, h.pedal]);
     const zwiftData = points.map(h => [Math.round((h.at - now) / 100) / 10, h.zwift]);
+    const fs = chartFont();
+    const fsSmall = Math.round(fs * 0.85);
     liveChart.setOption({
         animation: false,
-        grid: {left: 44, right: 12, top: 24, bottom: 22},
-        legend: {data: ['Pedals', 'Zwift'], top: 0, itemWidth: 14, itemHeight: 8},
+        textStyle: {fontSize: fs},
+        grid: {left: Math.round(fs * 3.2), right: 14, top: Math.round(fs * 2.0), bottom: Math.round(fs * 1.6)},
+        legend: {type: 'scroll', data: ['Pedals', 'Zwift'], left: 0, right: 0, top: 0,
+            itemWidth: Math.round(fs * 1.15), itemHeight: Math.round(fs * 0.62), itemGap: Math.round(fs * 0.8),
+            textStyle: {fontSize: fs}},
         tooltip: {
             trigger: 'axis',
+            textStyle: {fontSize: fsSmall},
             formatter: params => {
                 if (!params || !params.length) return '';
                 const secs = Math.round(-params[0].value[0]);
@@ -287,9 +296,9 @@ function renderLiveChart(snap, force = false) {
             min: -LIVE_WINDOW_S,
             max: 0,
             splitLine: {show: false},
-            axisLabel: {formatter: value => `${Math.round(value)}s`},
+            axisLabel: {formatter: value => `${Math.round(value)}s`, fontSize: fsSmall},
         },
-        yAxis: {type: 'value', min: 0, splitNumber: 2},
+        yAxis: {type: 'value', min: 0, splitNumber: 2, axisLabel: {fontSize: fsSmall}},
         series: [
             {name: 'Pedals', type: 'line', showSymbol: false, data: pedalData,
                 color: '#ff8a65', lineStyle: {width: 2}},
@@ -301,6 +310,7 @@ function renderLiveChart(snap, force = false) {
 
 function showRecordingChart(recording) {
     if (!recording) return;
+    shownRecording = recording;
     const panel = byId('recordingChartPanel');
     panel.style.display = '';
     setText(byId('recordingChartName'), recording.name || '');
@@ -326,10 +336,14 @@ function showRecordingChart(recording) {
         altMax = Math.ceil(Math.max(...altValues) + 5);
         if (altMax - altMin < 10) altMax = altMin + 10;
     }
+    const fs = chartFont();
+    const fsSmall = Math.round(fs * 0.85);
     recordingChart.setOption({
         animation: false,
+        textStyle: {fontSize: fs},
         tooltip: {
             trigger: 'axis',
+            textStyle: {fontSize: fsSmall},
             formatter: params => {
                 if (!params || !params.length) return '';
                 const index = params[0].dataIndex;
@@ -348,22 +362,27 @@ function showRecordingChart(recording) {
                 return lines.join('<br>');
             },
         },
-        legend: {data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'], top: 0},
-        grid: {left: 40, right: 40, top: 26, bottom: 46},
+        legend: {type: 'scroll', data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'],
+            left: 0, right: 0, top: 0,
+            itemWidth: Math.round(fs * 1.15), itemHeight: Math.round(fs * 0.62), itemGap: Math.round(fs * 0.8),
+            textStyle: {fontSize: fs}},
+        grid: {left: Math.round(fs * 3.0), right: Math.round(fs * 2.9), top: Math.round(fs * 2.2), bottom: Math.round(fs * 1.5) + Math.round(fs * 0.95)},
         xAxis: {
             type: 'category',
             data: t,
             boundaryGap: false,
-            axisLabel: {formatter: value => fmtClock(Number(value))},
+            axisLabel: {formatter: value => fmtClock(Number(value)), fontSize: fsSmall},
         },
         yAxis: [
-            {type: 'value', min: 0, name: 'W', splitNumber: 3},
-            {type: 'value', min: 0, max: 100, name: '%', splitLine: {show: false}},
+            {type: 'value', min: 0, name: 'W', splitNumber: 3,
+                axisLabel: {fontSize: fsSmall}, nameTextStyle: {fontSize: fsSmall}},
+            {type: 'value', min: 0, max: 100, name: '%', splitLine: {show: false},
+                axisLabel: {fontSize: fsSmall}, nameTextStyle: {fontSize: fsSmall}},
             {type: 'value', min: altMin, max: altMax, show: false, splitLine: {show: false}},
         ],
         dataZoom: [
             {type: 'inside', xAxisIndex: 0},
-            {type: 'slider', xAxisIndex: 0, height: 14, bottom: 4},
+            {type: 'slider', xAxisIndex: 0, height: Math.round(fs * 0.95), bottom: Math.round(fs * 0.3)},
         ],
         series: [
             {name: 'Altitude', type: 'line', yAxisIndex: 2, showSymbol: false, silent: true,
@@ -847,6 +866,10 @@ export async function main() {
             changed.has('liveAvgS') || changed.has('stopOnNoPowerMin') ||
             changed.has('maxDurationMin')) {
             applySettings();
+            if (changed.has('chartFontPx')) {
+                renderLiveChart(recorder.snapshot(), true);
+                if (shownRecording) showRecordingChart(shownRecording);
+            }
             requestAnimationFrame(() => resizeCharts());
         }
         if (changed.has('autoStartEvent') && currentSettings().autoStartEvent === false && armed) {
