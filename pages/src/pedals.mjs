@@ -392,7 +392,21 @@ function showRecordingChart(recording) {
             {name: 'Zwift (W)', type: 'line', showSymbol: false, data: zwift,
                 color: '#64b5f6', lineStyle: {width: 2}, z: 3},
             {name: 'Balance L (%)', type: 'line', yAxisIndex: 1, showSymbol: false,
-                data: balance, color: '#81c784', lineStyle: {type: 'dashed', width: 1}, z: 2},
+                data: balance, color: '#81c784', lineStyle: {type: 'dashed', width: 1}, z: 2,
+                markLine: {
+                    silent: true,
+                    symbol: 'none',
+                    animation: false,
+                    lineStyle: {color: 'rgba(129, 199, 132, 0.55)', type: 'dotted', width: 1},
+                    label: {
+                        show: true,
+                        formatter: '50 %',
+                        position: 'insideEndTop',
+                        color: 'rgba(129, 199, 132, 0.85)',
+                        fontSize: fsSmall,
+                    },
+                    data: [{yAxis: 50}],
+                }},
         ],
     }, {notMerge: true});
     requestAnimationFrame(() => recordingChart.resize());
