@@ -274,8 +274,8 @@ function renderLiveChart(snap, force = false) {
         animation: false,
         textStyle: {fontSize: fs},
         grid: {left: Math.round(fs * 3.2), right: 14, top: Math.round(fs * 2.0), bottom: Math.round(fs * 1.6)},
-        legend: {type: 'scroll', data: ['Pedals', 'Zwift'], left: 0, right: 0, top: 0,
-            itemWidth: Math.round(fs * 1.15), itemHeight: Math.round(fs * 0.62), itemGap: Math.round(fs * 0.8),
+        legend: {data: ['Pedals', 'Zwift'], left: 'center', top: 0,
+            itemWidth: Math.round(fs * 1.15), itemHeight: Math.round(fs * 0.62), itemGap: Math.round(fs * 0.9),
             textStyle: {fontSize: fs}},
         tooltip: {
             trigger: 'axis',
@@ -362,9 +362,8 @@ function showRecordingChart(recording) {
                 return lines.join('<br>');
             },
         },
-        legend: {type: 'scroll', data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'],
-            left: 0, right: 0, top: 0,
-            itemWidth: Math.round(fs * 1.15), itemHeight: Math.round(fs * 0.62), itemGap: Math.round(fs * 0.8),
+        legend: {data: ['Pedals (W)', 'Zwift (W)', 'Balance L (%)'], left: 'center', top: 0,
+            itemWidth: Math.round(fs * 1.15), itemHeight: Math.round(fs * 0.62), itemGap: Math.round(fs * 0.9),
             textStyle: {fontSize: fs}},
         grid: {left: Math.round(fs * 3.0), right: Math.round(fs * 2.9), top: Math.round(fs * 2.2), bottom: Math.round(fs * 1.5) + Math.round(fs * 0.95)},
         xAxis: {
