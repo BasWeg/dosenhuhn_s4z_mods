@@ -121,6 +121,166 @@ function bestEfforts(values, durations = [5, 60, 300, 1200]) {
     return out;
 }
 
+/** Median (oder null bei leerer Liste). */
+function medianOrNull(values) {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = sorted.length >> 1;
+    return sorted.length % 2 ?
+        sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function round1(value) {
+    return Math.sign(value) * Math.round(Math.abs(value) * 10) / 10;
+}
+
+function percentDifference(meter, reference) {
+    return meter != null && reference ? ((meter - reference) / reference) * 100 : null;
+}
+
+/** 5-s-Bins ueber gemeinsame gueltige Samples (wie im powercrank-Vergleich). */
+function pairedBins(meter, ref, mask, stepSeconds = 5, minValid = 4) {
+    const bins = [];
+    for (let start = 0; start < meter.length; start += stepSeconds) {
+        let sumMeter = 0;
+        let sumRef = 0;
+        let count = 0;
+        const end = Math.min(meter.length, start + stepSeconds);
+        for (let i = start; i < end; i++) {
+            const m = meter[i];
+            const r = ref[i];
+            if (!mask[i] || m == null || r == null) continue;
+            sumMeter += m;
+            sumRef += r;
+            count++;
+        }
+        if (count >= minValid) {
+            bins.push({start, refAvg: sumRef / count, meterAvg: sumMeter / count, count});
+        }
+    }
+    return bins;
+}
+
+const DELTA_OPTIONS = {method: 'median', floor: 50};
+
+/** Prozentuale Abweichung Pedale vs. Zwift ueber Bins (Median, Floor 50 W). */
+function percentDeltaFromBins(bins, options = DELTA_OPTIONS) {
+    const filtered = bins.filter(bin => bin.refAvg >= options.floor);
+    if (options.method === 'average') {
+        const totalRef = filtered.reduce((sum, bin) => sum + bin.refAvg, 0);
+        if (!filtered.length || totalRef === 0) return null;
+        const totalMeter = filtered.reduce((sum, bin) => sum + bin.meterAvg, 0);
+        return ((totalMeter - totalRef) / totalRef) * 100;
+    }
+    const values = filtered
+        .filter(bin => bin.refAvg !== 0)
+        .map(bin => ((bin.meterAvg - bin.refAvg) / bin.refAvg) * 100);
+    return medianOrNull(values);
+}
+
+/** Beste rollierende Leistung mit mind. 90 % gueltigen Samples im Fenster. */
+function bestAverageValue(values, mask, seconds) {
+    if (values.length < seconds) return null;
+    let sum = 0;
+    let count = 0;
+    let best = null;
+    for (let i = 0; i < values.length; i++) {
+        if (mask[i]) {
+            sum += values[i] ?? 0;
+            count++;
+        }
+        if (i >= seconds && mask[i - seconds]) {
+            sum -= values[i - seconds] ?? 0;
+            count--;
+        }
+        if (i >= seconds - 1 && count >= seconds * 0.9) {
+            const avg = sum / count;
+            if (best === null || avg > best) best = avg;
+        }
+    }
+    return best;
+}
+
+/**
+ * Vergleichs-Checks Pedale vs. Zwift (informativ, Port aus powercrank):
+ * Gesamtabweichung, Drift, Peak-Abweichungen, harte Efforts,
+ * Zwift-Leistung ohne Treten, Kadenzabweichung.
+ */
+function comparePedalsToZwift(samples) {
+    const length = samples.length;
+    const pedal = samples.map(s => s.pedalPower);
+    const zwift = samples.map(s => s.zwiftPower);
+    const pedalCadence = samples.map(s => s.cadence);
+    const zwiftCadence = samples.map(s => s.zwiftCadence);
+    const mask = pedal.map((value, i) => value != null && zwift[i] != null);
+
+    const bins = pairedBins(pedal, zwift, mask, 5, 4);
+    const gapPct = percentDeltaFromBins(bins);
+    const earlyPct = percentDeltaFromBins(bins.filter(bin => bin.start < length / 4));
+    const latePct = percentDeltaFromBins(bins.filter(bin => bin.start >= (length * 3) / 4));
+
+    const peaks = {};
+    for (const duration of [15, 60, 300, 1200]) {
+        const a = bestAverageValue(pedal, mask, duration);
+        const b = bestAverageValue(zwift, mask, duration);
+        const pct = percentDifference(a, b);
+        peaks[String(duration)] = pct === null ? null : round1(pct);
+    }
+
+    let refSum = 0;
+    let refCount = 0;
+    for (let i = 0; i < length; i++) {
+        if (mask[i]) {
+            refSum += zwift[i];
+            refCount++;
+        }
+    }
+    const refAverage = refCount ? refSum / refCount : null;
+    let hardEfforts = null;
+    if (refAverage) {
+        const hardBins = bins.filter(bin => bin.refAvg > 1.5 * refAverage);
+        if (hardBins.length >= 6) {
+            const pct = percentDeltaFromBins(hardBins);
+            if (pct !== null) {
+                hardEfforts = {
+                    pct: round1(pct),
+                    seconds: hardBins.length * 5,
+                    bins: hardBins.length,
+                };
+            }
+        }
+    }
+
+    let noPedallingSeconds = 0;
+    const cadenceDiffs = [];
+    for (let i = 0; i < length; i++) {
+        const refPower = zwift[i];
+        const meterPower = pedal[i];
+        const cadence = pedalCadence[i];
+        if (mask[i] && refPower != null && refPower >= 150 &&
+            meterPower != null && meterPower < 20 && !cadence) {
+            noPedallingSeconds++;
+        }
+        const a = pedalCadence[i];
+        const b = zwiftCadence[i];
+        if (a != null && b != null && a > 0 && b > 0) {
+            cadenceDiffs.push(Math.abs(a - b));
+        }
+    }
+    const cadenceMedian = medianOrNull(cadenceDiffs);
+
+    return {
+        gapPct: gapPct === null ? null : round1(gapPct),
+        driftEarlyPct: earlyPct === null ? null : round1(earlyPct),
+        driftLatePct: latePct === null ? null : round1(latePct),
+        peaks,
+        hardEfforts,
+        noPedallingSeconds,
+        cadenceGapRpm: cadenceMedian === null ? null : round1(cadenceMedian),
+        cadencePairs: cadenceDiffs.length,
+    };
+}
+
 /** Auswertung einer Aufnahme (auch fuer bereits gespeicherte). */
 export function summarizeRecording(recording) {
     const samples = recording.samples || [];
@@ -159,6 +319,7 @@ export function summarizeRecording(recording) {
         pairedSamples: paired,
         meanDelta: paired ? Math.round(deltaSum / paired * 10) / 10 : null,
         meanAbsDelta: paired ? Math.round(absDeltaSum / paired * 10) / 10 : null,
+        compare: comparePedalsToZwift(samples),
     };
 }
 

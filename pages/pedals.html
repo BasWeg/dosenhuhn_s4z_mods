@@ -17,7 +17,7 @@
         <link rel="stylesheet" href="/pages/css/nearby.css"/>
         <style>
             html {
-                font-size: 4.4mm;
+                font-size: 4.6mm;
             }
             body {
                 overflow: hidden;
@@ -25,106 +25,114 @@
             #content {
                 display: flex;
                 flex-direction: column;
-                gap: 0.4em;
-                padding: 0.5em 0.7em 0.8em;
+                gap: 0.5em;
+                padding: 0.55em 0.75em 0.9em;
+                overflow-y: auto;
+                min-height: 0;
             }
             .panel {
-                border-radius: 0.4em;
-                padding: 0.45em 0.6em;
-                background: rgba(255, 255, 255, 0.06);
+                border-radius: 0.45em;
+                padding: 0.55em 0.65em;
+                background: rgba(255, 255, 255, 0.08);
+            }
+            .panel-label {
+                font-size: 0.7em;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                opacity: 0.85;
+                font-variant: all-small-caps;
             }
             .row {
                 display: flex;
                 align-items: center;
-                gap: 0.4em;
+                gap: 0.45em;
             }
             .row .grow {
                 flex: 1 1 auto;
                 min-width: 0;
             }
             #deviceStatus {
+                font-size: 1em;
                 font-weight: 600;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
             #deviceMeta {
-                font-size: 0.72em;
-                opacity: 0.75;
+                font-size: 0.8em;
+                opacity: 0.88;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
                 min-height: 1.1em;
             }
             .std.button {
-                padding: 0.25em 0.65em;
-                border-radius: 0.3em;
-                background: rgba(255, 255, 255, 0.12);
+                padding: 0.32em 0.8em;
+                border-radius: 0.35em;
+                background: rgba(255, 255, 255, 0.16);
+                border: 1px solid rgba(255, 255, 255, 0.28);
                 cursor: pointer;
                 white-space: nowrap;
-                font-size: 0.82em;
+                font-size: 0.9em;
+                font-weight: 600;
                 user-select: none;
             }
             .std.button:hover {
-                background: rgba(255, 255, 255, 0.22);
+                background: rgba(255, 255, 255, 0.28);
             }
             .std.button.disabled {
-                opacity: 0.4;
+                opacity: 0.35;
                 pointer-events: none;
             }
             .std.button.danger {
-                background: rgba(200, 40, 40, 0.55);
+                background: rgba(200, 50, 50, 0.65);
+                border-color: rgba(255, 120, 120, 0.6);
             }
             .std.button.primary {
-                background: rgba(30, 140, 60, 0.65);
+                background: rgba(35, 150, 70, 0.75);
+                border-color: rgba(130, 230, 160, 0.6);
             }
             .live-grid {
                 display: grid;
                 grid-template-columns: repeat(3, 1fr);
-                gap: 0.35em;
+                gap: 0.4em;
             }
             .cell {
-                background: rgba(255, 255, 255, 0.06);
-                border-radius: 0.35em;
-                padding: 0.3em 0.35em;
+                background: rgba(255, 255, 255, 0.08);
+                border-radius: 0.4em;
+                padding: 0.35em 0.3em;
                 text-align: center;
                 min-width: 0;
             }
             .cell .label {
-                font-size: 0.62em;
+                font-size: 0.7em;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-                opacity: 0.7;
+                opacity: 0.85;
                 font-variant: all-small-caps;
             }
             .cell .value {
-                font-size: 1.35em;
+                font-size: 1.45em;
                 font-weight: 600;
-                line-height: 1.15;
+                line-height: 1.2;
                 white-space: nowrap;
             }
             .cell .value small {
                 font-size: 0.55em;
                 font-weight: 400;
-                opacity: 0.75;
+                opacity: 0.85;
                 margin-left: 0.15em;
             }
             .cell.main .value {
-                font-size: 1.65em;
-            }
-            .cell.zwift .value {
-                opacity: 0.9;
-            }
-            .balance .value {
-                font-size: 1.1em;
+                font-size: 1.75em;
             }
             .balance-bar {
                 display: flex;
-                height: 0.85em;
-                border-radius: 0.45em;
+                height: 1.05em;
+                border-radius: 0.55em;
                 overflow: hidden;
-                background: rgba(255, 255, 255, 0.12);
-                margin: 0.25em 0 0.15em;
+                background: rgba(255, 255, 255, 0.14);
+                margin: 0.3em 0 0.2em;
             }
             .balance-bar .left {
                 background: #e2554a;
@@ -137,116 +145,111 @@
             .balance-labels {
                 display: flex;
                 justify-content: space-between;
-                font-size: 0.85em;
+                font-size: 0.95em;
                 font-weight: 600;
             }
             .rec-line {
                 display: flex;
                 align-items: center;
                 gap: 0.5em;
-                font-size: 0.82em;
+                font-size: 0.88em;
             }
             #recElapsed {
                 font-variant-numeric: tabular-nums;
                 font-weight: 600;
-                font-size: 1.1em;
+                font-size: 1.15em;
             }
             #demo {
-                font-size: 0.78em;
-                opacity: 0.85;
-                min-height: 1.2em;
+                font-size: 0.84em;
+                opacity: 0.92;
+                min-height: 1.3em;
                 word-break: break-word;
             }
-            #summary {
-                font-size: 0.74em;
-                opacity: 0.85;
-                line-height: 1.35;
+            .recording-summary {
+                font-size: 0.8em;
+                opacity: 0.93;
+                line-height: 1.5;
                 white-space: pre-line;
+                margin-top: 0.35em;
             }
             hr {
                 border: 0;
-                border-top: 1px solid rgba(255, 255, 255, 0.15);
-                margin: 0.2em 0;
+                border-top: 1px solid rgba(255, 255, 255, 0.18);
+                margin: 0.25em 0;
             }
             .rec-header {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
+                font-size: 0.85em;
                 font-variant: all-small-caps;
                 font-weight: 600;
                 letter-spacing: 0.04em;
             }
             #recordings {
                 overflow-y: auto;
-                max-height: 16em;
+                max-height: 18em;
                 display: flex;
                 flex-direction: column;
-                gap: 0.3em;
+                gap: 0.35em;
                 padding-right: 0.15em;
             }
             .rec-item {
-                background: rgba(255, 255, 255, 0.06);
-                border-radius: 0.35em;
-                padding: 0.3em 0.45em;
+                background: rgba(255, 255, 255, 0.08);
+                border-radius: 0.4em;
+                padding: 0.4em 0.5em;
             }
             .rec-item .rec-name {
-                font-size: 0.82em;
+                font-size: 0.92em;
                 font-weight: 600;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
             .rec-item .rec-meta {
-                font-size: 0.68em;
-                opacity: 0.75;
+                font-size: 0.78em;
+                opacity: 0.88;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
             .rec-item .rec-actions {
                 display: flex;
-                gap: 0.5em;
-                font-size: 0.7em;
-                margin-top: 0.15em;
+                gap: 0.7em;
+                font-size: 0.82em;
+                margin-top: 0.25em;
             }
             .rec-item .rec-actions a {
                 cursor: pointer;
                 text-decoration: underline;
-                opacity: 0.85;
+                opacity: 0.95;
             }
             .rec-item .rec-actions a.danger {
                 color: #ff8a80;
             }
             .rec-empty {
-                font-size: 0.72em;
-                opacity: 0.6;
+                font-size: 0.82em;
+                opacity: 0.75;
             }
             .chart {
                 width: 100%;
-                height: 112px;
+                height: 130px;
             }
             .chart.recording {
-                height: 190px;
+                height: 200px;
             }
             .chart-header {
                 display: flex;
                 align-items: center;
                 gap: 0.35em;
-                font-size: 0.62em;
+                font-size: 0.74em;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-                opacity: 0.8;
+                opacity: 0.92;
                 font-variant: all-small-caps;
             }
             .chart-header .grow {
                 flex: 1 1 auto;
-            }
-            .std.button.small {
-                padding: 0.1em 0.45em;
-                font-size: 0.68em;
-            }
-            .std.button.active {
-                background: rgba(255, 255, 255, 0.35);
             }
         </style>
     </head>
@@ -276,16 +279,14 @@
             </div>
 
             <div class="panel" id="browserHint" style="display:none">
-                <div id="browserHintText" style="font-size:0.78em; line-height:1.35;"></div>
-                <div id="browserHintUrl" style="font-size:0.68em; opacity:0.75; margin:0.2em 0; word-break:break-all; white-space:pre-line;"></div>
+                <div id="browserHintText" style="font-size:0.84em; line-height:1.45;"></div>
+                <div id="browserHintUrl" style="font-size:0.78em; opacity:0.88; margin:0.3em 0; word-break:break-all; white-space:pre-line;"></div>
                 <div class="std button primary" id="openBrowserBtn" data-action="open-browser">Open in browser</div>
             </div>
 
             <div class="panel">
                 <div class="chart-header">
-                    <span class="grow">Live · last <span id="liveWindowLabel">60</span> s</span>
-                    <div class="std button small" id="liveBtn30" data-action="live-window" data-window="30">30 s</div>
-                    <div class="std button small" id="liveBtn60" data-action="live-window" data-window="60">60 s</div>
+                    <span class="grow">Live · last 60 s</span>
                 </div>
                 <div id="liveChart" class="chart"></div>
             </div>
@@ -295,7 +296,7 @@
                     <div class="label">Pedals (3s)</div>
                     <div class="value" id="pedalPower">-</div>
                 </div>
-                <div class="cell zwift">
+                <div class="cell">
                     <div class="label">Zwift (3s)</div>
                     <div class="value" id="zwiftPower">-</div>
                 </div>
@@ -329,8 +330,8 @@
                 </div>
             </div>
 
-            <div class="panel balance">
-                <div class="label" style="font-size:0.62em; text-transform:uppercase; letter-spacing:0.04em; opacity:0.7; font-variant:all-small-caps;">L / R balance</div>
+            <div class="panel">
+                <div class="panel-label">L / R balance</div>
                 <div class="balance-bar">
                     <div class="left" id="balanceLeftBar"></div>
                     <div class="right" id="balanceRightBar"></div>
@@ -347,7 +348,6 @@
                     <div class="std button danger" id="stopBtn" data-action="stop" style="display:none">Stop</div>
                     <div class="grow" id="recState">Ready</div>
                 </div>
-                <div id="summary"></div>
             </div>
 
             <div id="demo"></div>
@@ -357,6 +357,7 @@
                     <span class="grow">Recording · <span id="recordingChartName"></span></span>
                 </div>
                 <div id="recordingChart" class="chart recording"></div>
+                <div id="recordingSummary" class="recording-summary"></div>
             </div>
 
             <hr>

@@ -48,7 +48,8 @@ This window connects directly to your power pedals (Cycling Power Service, Web B
 - **Record**: records at 1 Hz in parallel: pedal power/cadence/L-R balance and Zwift power/heart rate/cadence/speed from the watched athlete. Recordings are autosaved every 5 s to IndexedDB, auto-stop after 30 min without pedal power or after 4 h.
 - **Export**: JSON or CSV per recording (columns: `t, pedal_power_w, pedal_cadence_rpm, balance_left_pct, zwift_power_w, zwift_heart_rate_bpm, zwift_cadence_rpm, speed_ms`).
 - **Summary**: average pedal vs. Zwift power, mean delta/mean absolute delta, best efforts (5 s/1 min/5 min/20 min) for both, average L/R balance.
-- **Charts**: live chart of the last 30 s / 60 s (pedals vs. Zwift, switchable). After stopping a recording (or clicking "Chart" in the recording list) the full recording is shown with pedals, Zwift, L/R balance and zoom (mouse wheel + slider).
+- **Deviation checks (pedals vs. Zwift, ported from powercrank)**: overall deviation (median % over 5 s bins, 50 W floor), drift (first vs. last quarter), peak deviation (15 s/1 min/5 min/20 min), hard efforts (> 150 % of average, min. 30 s), Zwift power without pedalling, cadence median delta.
+- **Charts**: live chart of the last 60 s (pedals vs. Zwift). After stopping a recording (or clicking "Chart" in the recording list) the full recording is shown with pedals, Zwift, L/R balance and zoom (mouse wheel + slider), plus its summary and deviation checks.
 
 Requires Web Bluetooth, which Sauce's own Electron windows do not provide. When the window is opened inside Sauce it therefore shows an "Open in browser" button: it opens the same page in the system browser (Chrome/Edge) via `http://localhost:<webServerPort>`, which is a secure context for Web Bluetooth. The page talks to Sauce over the normal web/RPC connection, so live values, recording and export all work there. The window is meant for dual-recording checks (pedals vs. Zwift).
 

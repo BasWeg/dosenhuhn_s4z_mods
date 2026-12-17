@@ -4,7 +4,7 @@ import {
     initSettingsReactions, createElementCache, setHTML,
 } from './dh-common.mjs';
 import { createWebBluetoothCentral } from './ble.mjs';
-import { DualRecorder, recordingToCsv, recordingToJson } from './dualrec.mjs';
+import { DualRecorder, recordingToCsv, recordingToJson, summarizeRecording } from './dualrec.mjs';
 const [echarts, theme] = await Promise.all([
     import('/pages/deps/src/echarts.mjs'),
     import('/pages/src/echarts-sauce-theme.mjs'),
@@ -41,9 +41,8 @@ let wakeLock = null;
 let externalUrl = null;
 let liveChart = null;
 let recordingChart = null;
-let liveWindowS = 60;
+const LIVE_WINDOW_S = 60;
 let liveChartLast = 0;
-let currentRecording = null;
 
 function resizeCharts() {
     liveChart?.resize();
@@ -55,13 +54,14 @@ function renderLiveChart(snap, force = false) {
     const now = Date.now();
     if (!force && now - liveChartLast < 500) return;
     liveChartLast = now;
-    const start = now - liveWindowS * 1000;
+    const start = now - LIVE_WINDOW_S * 1000;
     const points = (snap.history || []).filter(h => h.at >= start && h.at <= now + 250);
     const pedalData = points.map(h => [Math.round((h.at - now) / 100) / 10, h.pedal]);
     const zwiftData = points.map(h => [Math.round((h.at - now) / 100) / 10, h.zwift]);
     liveChart.setOption({
         animation: false,
-        grid: {left: 40, right: 10, top: 8, bottom: 20},
+        grid: {left: 44, right: 12, top: 24, bottom: 22},
+        legend: {data: ['Pedals', 'Zwift'], top: 0, itemWidth: 14, itemHeight: 8, textStyle: {fontSize: 11}},
         tooltip: {
             trigger: 'axis',
             formatter: params => {
@@ -77,12 +77,12 @@ function renderLiveChart(snap, force = false) {
         },
         xAxis: {
             type: 'value',
-            min: -liveWindowS,
+            min: -LIVE_WINDOW_S,
             max: 0,
             splitLine: {show: false},
-            axisLabel: {formatter: value => `${Math.round(value)}s`},
+            axisLabel: {formatter: value => `${Math.round(value)}s`, fontSize: 11},
         },
-        yAxis: {type: 'value', min: 0, splitNumber: 2},
+        yAxis: {type: 'value', min: 0, splitNumber: 2, axisLabel: {fontSize: 11}},
         series: [
             {name: 'Pedals', type: 'line', showSymbol: false, data: pedalData,
                 color: '#ff8a65', lineStyle: {width: 2}},
@@ -94,13 +94,14 @@ function renderLiveChart(snap, force = false) {
 
 function showRecordingChart(recording) {
     if (!recording) return;
-    currentRecording = recording;
     const panel = byId('recordingChartPanel');
     panel.style.display = '';
     setText(byId('recordingChartName'), recording.name || '');
     if (!recordingChart) {
         recordingChart = echarts.init(byId('recordingChart'), 'sauce', {renderer: 'svg'});
     }
+    const summary = recording.summary || summarizeRecording(recording);
+    setText(byId('recordingSummary'), summaryText(summary));
     const samples = recording.samples || [];
     const t = samples.map(s => s.t);
     const pedal = samples.map(s => s.pedalPower);
@@ -240,6 +241,11 @@ function bestLabel(duration) {
     return duration >= 60 ? `${duration / 60}m` : `${duration}s`;
 }
 
+function pctText(value) {
+    if (value == null || !Number.isFinite(value)) return '-';
+    return `${value > 0 ? '+' : ''}${value.toFixed(1)} %`;
+}
+
 function summaryText(summary) {
     if (!summary) return '';
     const lines = [];
@@ -257,6 +263,25 @@ function summaryText(summary) {
     if (summary.heartRate != null) extra.push(`HR ${summary.heartRate}`);
     if (summary.cadence != null) extra.push(`Cadence ${summary.cadence}`);
     if (extra.length) lines.push(extra.join(' · '));
+    const compare = summary.compare;
+    if (compare) {
+        lines.push(`Deviation (median, 5s bins): ${pctText(compare.gapPct)}`);
+        if (compare.driftEarlyPct != null && compare.driftLatePct != null) {
+            lines.push(`Drift: start ${pctText(compare.driftEarlyPct)} → end ${pctText(compare.driftLatePct)}`);
+        }
+        const peaks = [15, 60, 300, 1200]
+            .map(d => `${bestLabel(d)} ${pctText(compare.peaks?.[String(d)])}`).join(' · ');
+        lines.push(`Peak deviation: ${peaks}`);
+        const extraChecks = [];
+        if (compare.hardEfforts) {
+            extraChecks.push(`Hard efforts: ${pctText(compare.hardEfforts.pct)} (${compare.hardEfforts.seconds} s)`);
+        }
+        extraChecks.push(`Zwift power without pedalling: ${compare.noPedallingSeconds} s`);
+        if (compare.cadenceGapRpm != null && compare.cadencePairs >= 60) {
+            extraChecks.push(`Cadence median Δ ${compare.cadenceGapRpm} rpm (n=${compare.cadencePairs})`);
+        }
+        lines.push(extraChecks.join(' · '));
+    }
     return lines.join('\n');
 }
 
@@ -359,9 +384,6 @@ function render(snap = recorder.snapshot()) {
     }
 
     // Aufnahme-Status
-    byId('liveBtn30').classList.toggle('active', liveWindowS === 30);
-    byId('liveBtn60').classList.toggle('active', liveWindowS === 60);
-    setText(byId('liveWindowLabel'), String(liveWindowS));
     renderLiveChart(snap);
 
     const recording = snap.phase === 'recording';
@@ -379,8 +401,6 @@ function render(snap = recorder.snapshot()) {
         recState = 'Ready';
     }
     setText(byId('recState'), recState);
-    const summary = snap.summary ? summaryText(snap.summary) : '';
-    setText(byId('summary'), summary);
 }
 
 function sanitizeFilename(name) {
@@ -462,15 +482,9 @@ function releaseWakeLock() {
     wakeLock = null;
 }
 
-async function handleRecordingAction(action, id, actionEl = null) {
+async function handleRecordingAction(action, id) {
     if (action === 'refresh') {
         await refreshRecordings();
-        return;
-    }
-    if (action === 'live-window') {
-        liveWindowS = Number(actionEl?.dataset.window) || 60;
-        renderLiveChart(recorder.snapshot(), true);
-        render();
         return;
     }
     if (action === 'connect') {
@@ -593,7 +607,7 @@ export async function main() {
         if (item) {
             ev.stopPropagation();
         }
-        await handleRecordingAction(action, id, actionEl);
+        await handleRecordingAction(action, id);
     });
 
     window.addEventListener('beforeunload', ev => {
