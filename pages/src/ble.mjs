@@ -1,0 +1,436 @@
+// Web-Bluetooth-Anbindung fuer die Pedal-Kopplung (Port aus powercrank).
+// Minimaler BLE-Adapter: Geraete anfragen, GATT verbinden, Cycling-Power- und
+// Herzfrequenz-Pakete parsen, Batterie/Device-Info lesen, Reconnect verwalten.
+
+export const CPS_SERVICE = '00001818-0000-1000-8000-00805f9b34fb';
+export const CPS_MEASUREMENT = '00002a63-0000-1000-8000-00805f9b34fb';
+export const CPS_FEATURE = '00002a65-0000-1000-8000-00805f9b34fb';
+
+export const HEART_RATE_SERVICE = '0000180d-0000-1000-8000-00805f9b34fb';
+export const HEART_RATE_MEASUREMENT = '00002a37-0000-1000-8000-00805f9b34fb';
+
+export const BATTERY_SERVICE = '0000180f-0000-1000-8000-00805f9b34fb';
+export const BATTERY_LEVEL = '00002a19-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_SERVICE = '0000180a-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_MANUFACTURER = '00002a29-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_MODEL = '00002a24-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_SERIAL = '00002a25-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_FIRMWARE = '00002a26-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_HARDWARE = '00002a27-0000-1000-8000-00805f9b34fb';
+export const DEVICE_INFO_SOFTWARE = '00002a28-0000-1000-8000-00805f9b34fb';
+
+// Services, die einen Smart-Trainer kennzeichnen (kein Leistungsmesser).
+export const TRAINER_SERVICES = [
+    '00001826-0000-1000-8000-00805f9b34fb',
+    '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e',
+    'a026ee0b-0a7d-4ab3-97fa-f1500f9feb8b',
+];
+
+export const POWER_METER_FILTER = {
+    services: [CPS_SERVICE],
+    optionalServices: [BATTERY_SERVICE, DEVICE_INFO_SERVICE],
+};
+
+export const HEART_RATE_FILTER = {
+    services: [HEART_RATE_SERVICE],
+    optionalServices: [BATTERY_SERVICE, DEVICE_INFO_SERVICE],
+};
+
+export class BleError extends Error {
+    constructor(code, message) {
+        super(message || code);
+        this.name = 'BleError';
+        this.code = code;
+    }
+}
+
+function withTimeout(promise, ms, fallback) {
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = value => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+        };
+        const timer = setTimeout(() => finish(fallback), ms);
+        promise.then(finish, () => finish(fallback));
+    });
+}
+
+function decodeText(value) {
+    const text = new TextDecoder('utf-8')
+        .decode(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+        .replace(/\0+$/g, '')
+        .trim();
+    return text || null;
+}
+
+class WebBleCharacteristicAdapter {
+    constructor(characteristic) {
+        this.characteristic = characteristic;
+    }
+
+    get uuid() {
+        return this.characteristic.uuid;
+    }
+
+    async read() {
+        try {
+            return await this.characteristic.readValue();
+        } catch {
+            return null;
+        }
+    }
+
+    async write(data) {
+        const c = this.characteristic;
+        const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+        try {
+            if (c.properties?.write || !c.writeValueWithoutResponse) {
+                if (c.writeValueWithResponse) await c.writeValueWithResponse(buffer);
+                else await c.writeValue(buffer);
+            } else {
+                await c.writeValueWithoutResponse(buffer);
+            }
+        } catch (error) {
+            if (error instanceof Error) throw error;
+            throw new BleError('failed', 'Schreiben fehlgeschlagen');
+        }
+    }
+
+    async subscribe(onValue) {
+        const listener = event => {
+            const value = event.target?.value;
+            if (value) onValue(value);
+        };
+        this.characteristic.addEventListener('characteristicvaluechanged', listener);
+        try {
+            await this.characteristic.startNotifications();
+        } catch (error) {
+            this.characteristic.removeEventListener('characteristicvaluechanged', listener);
+            throw error;
+        }
+        return async () => {
+            this.characteristic.removeEventListener('characteristicvaluechanged', listener);
+            try {
+                await this.characteristic.stopNotifications();
+            } catch {
+                // Bereits getrennt: nichts zu stoppen.
+            }
+        };
+    }
+}
+
+class WebBleConnectionAdapter {
+    constructor(raw, gatt) {
+        this.raw = raw;
+        this.gatt = gatt;
+        this.listeners = new Set();
+        this.deviceListener = () => {
+            for (const listener of [...this.listeners]) listener();
+        };
+        this.raw.addEventListener('gattserverdisconnected', this.deviceListener);
+    }
+
+    get device() {
+        return {id: this.raw.id, name: this.raw.name ?? null};
+    }
+
+    onDisconnected(listener) {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
+    }
+
+    async getServices() {
+        try {
+            const services = await this.gatt.getPrimaryServices();
+            return services.map(service => service.uuid.toLowerCase());
+        } catch {
+            return [];
+        }
+    }
+
+    async getCharacteristic(serviceUuid, characteristicUuid) {
+        try {
+            const service = await this.gatt.getPrimaryService(serviceUuid);
+            const characteristic = await service.getCharacteristic(characteristicUuid);
+            return new WebBleCharacteristicAdapter(characteristic);
+        } catch (error) {
+            throw new BleError(
+                'characteristic-not-found',
+                `Characteristic ${characteristicUuid} nicht gefunden: ${
+                    error instanceof Error ? error.message : 'fehlgeschlagen'}`,
+            );
+        }
+    }
+
+    async disconnect() {
+        this.raw.removeEventListener('gattserverdisconnected', this.deviceListener);
+        this.listeners.clear();
+        try {
+            this.gatt.disconnect();
+        } catch {
+            // Bereits getrennt.
+        }
+    }
+}
+
+class WebBluetoothCentral {
+    constructor() {
+        this.devices = new Map();
+    }
+
+    isAvailable() {
+        return typeof navigator !== 'undefined' &&
+            typeof navigator.bluetooth === 'object' &&
+            navigator.bluetooth !== null;
+    }
+
+    get bluetooth() {
+        const bt = navigator.bluetooth;
+        if (!bt) throw new BleError('unsupported', 'Web Bluetooth ist nicht verfuegbar');
+        return bt;
+    }
+
+    async requestDevice(filter) {
+        try {
+            const filters = [
+                ...(filter.namePrefixes || []).map(namePrefix => ({namePrefix})),
+                ...(filter.services || []).map(service => ({services: [service]})),
+            ];
+            if (!filters.length) throw new Error('Leerer Device-Filter');
+            const device = await this.bluetooth.requestDevice({
+                filters,
+                optionalServices: [...filter.optionalServices],
+            });
+            this.devices.set(device.id, device);
+            return {id: device.id, name: device.name ?? null};
+        } catch (error) {
+            if (error instanceof DOMException &&
+                (error.name === 'NotFoundError' || error.name === 'AbortError')) {
+                return null;
+            }
+            throw new BleError(
+                'failed',
+                `Geraet konnte nicht angefragt werden: ${
+                    error instanceof Error ? error.message : 'fehlgeschlagen'}`,
+            );
+        }
+    }
+
+    async connect(device, onDisconnected) {
+        const raw = this.devices.get(device.id);
+        if (!raw) throw new BleError('failed', 'Unbekanntes Geraet, bitte erneut anfragen');
+        try {
+            if (!raw.gatt) throw new Error('GATT nicht verfuegbar');
+            const gatt = await raw.gatt.connect();
+            const connection = new WebBleConnectionAdapter(raw, gatt);
+            if (onDisconnected) connection.onDisconnected(onDisconnected);
+            return connection;
+        } catch (error) {
+            try {
+                raw.gatt?.disconnect();
+            } catch {
+                // Ignorieren.
+            }
+            if (error instanceof BleError) throw error;
+            throw new BleError(
+                'failed',
+                `Verbindung fehlgeschlagen: ${error instanceof Error ? error.message : 'fehlgeschlagen'}`,
+            );
+        }
+    }
+}
+
+export function createWebBluetoothCentral() {
+    return new WebBluetoothCentral();
+}
+
+/**
+ * Cycling Power Measurement (0x2A63).
+ * @returns {{watts:number|null, left:number|null, crank:{revs:number,time:number}|null}|null}
+ */
+export function parseCpsMeasurement(value) {
+    if (value.byteLength < 4) return null;
+
+    const flags = value.getUint16(0, true);
+    const watts = value.getInt16(2, true);
+    let offset = 4;
+    let left = null;
+
+    if (flags & 1) {
+        if (value.byteLength < offset + 1) return {watts, left, crank: null};
+        const rawBalance = value.getUint8(offset);
+        if (flags & 2 && rawBalance !== 255) left = rawBalance / 2;
+        offset += 1;
+    }
+    if (flags & 4) offset += 2;
+    if (flags & 16) offset += 6;
+
+    let crank = null;
+    if (flags & 32 && value.byteLength >= offset + 4) {
+        crank = {
+            revs: value.getUint16(offset, true),
+            time: value.getUint16(offset + 2, true),
+        };
+    }
+
+    return {watts, left, crank};
+}
+
+/** Heart Rate Measurement (0x2A37). */
+export function parseHeartRate(value) {
+    if (value.byteLength < 2) return null;
+    const flags = value.getUint8(0);
+    if (flags & 1) return value.byteLength >= 3 ? value.getUint16(1, true) : null;
+    return value.getUint8(1);
+}
+
+const READ_TIMEOUT = 1500;
+
+export async function readBatteryLevel(connection) {
+    try {
+        const characteristic = await withTimeout(
+            connection.getCharacteristic(BATTERY_SERVICE, BATTERY_LEVEL), READ_TIMEOUT, null);
+        if (!characteristic) return null;
+        const value = await withTimeout(characteristic.read(), READ_TIMEOUT, null);
+        if (!value || value.byteLength < 1) return null;
+        return Math.min(100, value.getUint8(0));
+    } catch {
+        return null;
+    }
+}
+
+const INFO_FIELDS = [
+    ['maker', DEVICE_INFO_MANUFACTURER, 64],
+    ['model', DEVICE_INFO_MODEL, 64],
+    ['serial', DEVICE_INFO_SERIAL, 64],
+    ['hardware', DEVICE_INFO_HARDWARE, 32],
+    ['firmware', DEVICE_INFO_FIRMWARE, 32],
+    ['software', DEVICE_INFO_SOFTWARE, 32],
+];
+
+export async function readDeviceInfo(connection) {
+    const info = {};
+    for (const [field, uuid, maxLength] of INFO_FIELDS) {
+        try {
+            const characteristic = await withTimeout(
+                connection.getCharacteristic(DEVICE_INFO_SERVICE, uuid), READ_TIMEOUT, null);
+            if (!characteristic) continue;
+            const value = await withTimeout(characteristic.read(), READ_TIMEOUT, null);
+            if (!value) continue;
+            const text = decodeText(value);
+            if (text) info[field] = text.slice(0, maxLength);
+        } catch {
+            // Optionale Information.
+        }
+    }
+    return info;
+}
+
+export async function describeDevice(connection) {
+    const [info, battery] = await Promise.all([
+        readDeviceInfo(connection),
+        readBatteryLevel(connection),
+    ]);
+    return {name: connection.device.name, ...info, battery};
+}
+
+/**
+ * Verbindet einen Leistungsmesser (CPS) inkl. Reconnect-Unterstuetzung.
+ * @returns {Promise<object>} Verbindung mit device/info/link/close/reconnect
+ */
+export async function connectPowerMeter(central, device, handlers = {}) {
+    let unsubscribers = [];
+    let linkState = 'connected';
+    let closed = false;
+    let raw = null;
+
+    const cleanup = async () => {
+        const old = unsubscribers;
+        unsubscribers = [];
+        await Promise.all(old.map(fn => fn().catch(() => undefined)));
+    };
+
+    const notifyLink = state => {
+        linkState = state;
+        handlers.onLink?.(state);
+    };
+
+    const setup = async connection => {
+        await cleanup();
+        const services = await connection.getServices();
+        if (services.some(uuid => TRAINER_SERVICES.includes(uuid))) {
+            throw new BleError('trainer', 'Dieses Geraet ist ein Trainer, kein Leistungsmesser.');
+        }
+        if (!services.includes(CPS_SERVICE)) {
+            throw new BleError('no-power', 'Das Geraet hat keinen Cycling-Power-Service.');
+        }
+        try {
+            const feature = await connection.getCharacteristic(CPS_SERVICE, CPS_FEATURE);
+            await feature.read();
+        } catch {
+            // Optional.
+        }
+        const characteristic = await connection.getCharacteristic(CPS_SERVICE, CPS_MEASUREMENT);
+        const unsubscribe = await characteristic.subscribe(value => {
+            const measurement = parseCpsMeasurement(value);
+            if (measurement) handlers.onPower?.(Date.now(), measurement);
+        });
+        unsubscribers.push(unsubscribe);
+    };
+
+    const handleLost = () => {
+        if (closed || linkState === 'lost') return;
+        notifyLink('lost');
+    };
+
+    const open = async () => {
+        const connection = await central.connect(device, handleLost);
+        raw = connection;
+        try {
+            await setup(connection);
+        } catch (error) {
+            await connection.disconnect().catch(() => undefined);
+            raw = null;
+            throw error;
+        }
+        notifyLink('connected');
+        return connection;
+    };
+
+    try {
+        const connection = await open();
+        const info = await describeDevice(connection);
+        return {
+            device,
+            info,
+            get link() {
+                return linkState;
+            },
+            async close() {
+                if (closed) return;
+                closed = true;
+                notifyLink('closed');
+                const connection = raw;
+                raw = null;
+                await connection?.disconnect().catch(() => undefined);
+                await cleanup();
+            },
+            async reconnect() {
+                if (closed) return false;
+                try {
+                    await open();
+                    return true;
+                } catch {
+                    notifyLink('lost');
+                    return false;
+                }
+            },
+        };
+    } catch (error) {
+        await cleanup();
+        throw error;
+    }
+}

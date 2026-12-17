@@ -41,6 +41,16 @@ Alternative: instead of `wPrime`/`cp` you can provide a `power` object (`w30, w6
 
 The same estimation is used for ZR.app riders when the API omits CP/AWC. The `Source` column shows where the values come from (`api`, `morton3p`, `partial`, `default`, `json`, `intervals`). Rows marked `default` or `partial` use fallback values (20000 J / 200 W), are highlighted and skipped during the update.
 
+#### power pedals / dual recording
+This window connects directly to your power pedals (Cycling Power Service, Web Bluetooth) and shows live values: 3 s pedal power, Zwift power and the delta between them, cadence, heart rate (from Zwift), sample count/elapsed time and the left/right balance as a bar.
+
+- **Connect**: pick your pedals in the Bluetooth dialog (kicks off with pedalling to wake the pedals). Trainers are rejected; only power meters with CPS are accepted.
+- **Record**: records at 1 Hz in parallel: pedal power/cadence/L-R balance and Zwift power/heart rate/cadence/speed from the watched athlete. Recordings are autosaved every 5 s to IndexedDB, auto-stop after 30 min without pedal power or after 4 h.
+- **Export**: JSON or CSV per recording (columns: `t, pedal_power_w, pedal_cadence_rpm, balance_left_pct, zwift_power_w, zwift_heart_rate_bpm, zwift_cadence_rpm, speed_ms`).
+- **Summary**: average pedal vs. Zwift power, mean delta/mean absolute delta, best efforts (5 s/1 min/5 min/20 min) for both, average L/R balance.
+
+Requires Web Bluetooth in the Sauce window (Chromium/Electron with Bluetooth enabled). The window is meant for dual-recording checks (pedals vs. Zwift).
+
 #### groups
 The groups mod shows the team badge from the watched rider and teammates left of the bubbles. In zoomed view it will always show as first line <power> or <power/kg> and draft. For the second line it is possible to choose wBal. The colors of the subgroup ring around the group number (categories A-E) can be changed in the groups settings (enable "Use custom colors" first; otherwise the default colors are used).
 

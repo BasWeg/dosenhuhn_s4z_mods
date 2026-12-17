@@ -1,0 +1,387 @@
+import * as common from '/pages/src/common.mjs';
+import {
+    initWindowChrome, setBackground, initGameConnection,
+    initSettingsReactions, createElementCache, setHTML,
+} from './dh-common.mjs';
+import { createWebBluetoothCentral } from './ble.mjs';
+import { DualRecorder, recordingToCsv, recordingToJson } from './dualrec.mjs';
+
+const doc = document.documentElement;
+
+common.settingsStore.setDefault({
+    overlayMode: false,
+    solidBackground: false,
+    backgroundColor: '#00ff00',
+});
+
+const byId = createElementCache();
+initWindowChrome(doc);
+const central = createWebBluetoothCentral();
+const recorder = new DualRecorder();
+
+const PROBLEM_TEXT = {
+    trainer: 'That device is a trainer, not a power meter. Pick your pedals.',
+    'no-power': 'That device has no cycling power service.',
+    unsupported: 'Web Bluetooth is not available in this window.',
+    connect: 'Connection failed. Wake the pedals by pedalling, then try again.',
+};
+
+const STOP_TEXT = {
+    stop: 'stopped',
+    no_power: 'auto-stopped (30 min without pedal power)',
+    four_hours: 'auto-stopped (4 h limit)',
+};
+
+let statusMessage = '';
+let wakeLock = null;
+
+function setText(el, text) {
+    if (el && el._text !== text) {
+        el._text = text;
+        el.textContent = text;
+    }
+}
+
+function setStatus(message) {
+    statusMessage = message;
+    const el = byId('demo');
+    if (el) el.textContent = message;
+}
+
+function fmtClock(seconds) {
+    const s = Math.max(0, Math.floor(seconds || 0));
+    const hours = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const mm = String(hours ? mins : mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return hours ? `${hours}:${mm}:${ss}` : `${mins}:${ss}`;
+}
+
+function fmtPower(value) {
+    return value == null || !Number.isFinite(value) ? '-' : `${Math.round(value)}<small>W</small>`;
+}
+
+function fmtSigned(value) {
+    if (value == null || !Number.isFinite(value)) return '-';
+    const rounded = Math.round(value * 10) / 10;
+    return (rounded > 0 ? '+' : '') + rounded + '<small>W</small>';
+}
+
+function fmtNumber(value, digits = 0) {
+    if (value == null || !Number.isFinite(value)) return '-';
+    return digits ? value.toFixed(digits) : String(Math.round(value));
+}
+
+function bestLabel(duration) {
+    return duration >= 60 ? `${duration / 60}m` : `${duration}s`;
+}
+
+function summaryText(summary) {
+    if (!summary) return '';
+    const lines = [];
+    const paired = summary.meanDelta != null ?
+        ` · Δ ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W (abs ${summary.meanAbsDelta} W, n=${summary.pairedSamples})` : '';
+    lines.push(`Avg pedals ${fmtNumber(summary.pedal?.power)} W · Avg Zwift ${fmtNumber(summary.zwift?.power)} W${paired}`);
+    const bestLine = (best) => [5, 60, 300, 1200]
+        .map(d => `${bestLabel(d)} ${best?.[String(d)] ?? '-'}`).join(' / ');
+    lines.push(`Best pedals: ${bestLine(summary.pedal?.best)}`);
+    lines.push(`Best Zwift: ${bestLine(summary.zwift?.best)}`);
+    const extra = [];
+    if (summary.balanceLeft != null) {
+        extra.push(`Balance ${summary.balanceLeft}% / ${summary.balanceRight}%`);
+    }
+    if (summary.heartRate != null) extra.push(`HR ${summary.heartRate}`);
+    if (summary.cadence != null) extra.push(`Cadence ${summary.cadence}`);
+    if (extra.length) lines.push(extra.join(' · '));
+    return lines.join('\n');
+}
+
+function render(snap = recorder.snapshot()) {
+    // Geraetezeile
+    const btAvailable = central.isAvailable();
+    const meter = snap.meter;
+    let deviceText;
+    let metaText = '';
+    if (snap.connecting === 'meter') {
+        deviceText = 'Connecting to pedals...';
+    } else if (!meter) {
+        deviceText = btAvailable ? 'No pedals connected' : 'Web Bluetooth not available';
+    } else {
+        const info = meter.info || {};
+        const name = [info.maker, info.model].filter(Boolean).join(' ') || info.name || 'Power meter';
+        const linkText = meter.link === 'connected' ? 'connected' :
+            meter.link === 'lost' ? 'connection lost' : 'disconnected';
+        deviceText = `${name} · ${linkText}`;
+        const meta = [];
+        if (info.name) meta.push(info.name);
+        if (info.serial) meta.push(`S/N ${info.serial}`);
+        if (info.firmware) meta.push(`FW ${info.firmware}`);
+        if (info.battery != null) meta.push(`Battery ${info.battery}%`);
+        metaText = meta.join(' · ');
+    }
+    if (snap.problem && PROBLEM_TEXT[snap.problem]) {
+        deviceText = PROBLEM_TEXT[snap.problem];
+    }
+    setText(byId('deviceStatus'), deviceText);
+    setText(byId('deviceMeta'), metaText);
+
+    byId('connectBtn').style.display = !meter ? '' : 'none';
+    byId('connectBtn').classList.toggle('disabled', !btAvailable || !!snap.connecting || snap.phase === 'recording');
+    byId('reconnectBtn').style.display = meter && meter.link !== 'connected' ? '' : 'none';
+    byId('reconnectBtn').classList.toggle('disabled', !!snap.connecting || snap.phase === 'recording');
+    byId('forgetBtn').style.display = meter ? '' : 'none';
+    byId('forgetBtn').classList.toggle('disabled', snap.phase === 'recording');
+
+    // Live-Werte
+    setHTML(byId('pedalPower'), fmtPower(snap.power));
+    setHTML(byId('zwiftPower'), fmtPower(snap.zwiftPower));
+    setHTML(byId('powerDelta'), fmtSigned(snap.delta));
+    setHTML(byId('pedalCadence'), snap.rpm == null ? '-' : `${Math.round(snap.rpm)}<small>rpm</small>`);
+    setHTML(byId('pedalAvg'), fmtPower(snap.average));
+    setHTML(byId('zwiftAvg'), fmtPower(snap.zwiftAverage));
+    setHTML(byId('zwiftHr'), snap.heartRate == null ? '-' : `${Math.round(snap.heartRate)}<small>bpm</small>`);
+    setText(byId('sampleCount'), String(snap.sampleCount));
+    setText(byId('recElapsed'), fmtClock(snap.elapsedS));
+
+    // Balance
+    const left = snap.balance;
+    const right = snap.balanceRight;
+    setHTML(byId('balanceLeft'), left == null ? '-' : `${left.toFixed(1)}<small>%</small>`);
+    setHTML(byId('balanceRight'), right == null ? '-' : `${right.toFixed(1)}<small>%</small>`);
+    const leftBar = byId('balanceLeftBar');
+    const rightBar = byId('balanceRightBar');
+    const leftWidth = left == null ? 50 : Math.max(0, Math.min(100, left));
+    if (leftBar._width !== leftWidth) {
+        leftBar._width = leftWidth;
+        leftBar.style.width = `${leftWidth}%`;
+        rightBar.style.width = `${100 - leftWidth}%`;
+    }
+
+    // Aufnahme-Status
+    const recording = snap.phase === 'recording';
+    byId('startBtn').style.display = recording ? 'none' : '';
+    byId('stopBtn').style.display = recording ? '' : 'none';
+    byId('startBtn').classList.toggle('disabled',
+        recording || !meter || meter.link !== 'connected');
+    let recState;
+    if (recording) {
+        const saveText = snap.saving ? 'saving...' : snap.saveError ? `save error: ${snap.saveError}` : snap.saved ? 'saved' : 'not saved yet';
+        recState = `Recording · ${snap.sampleCount} samples · ${saveText}`;
+    } else if (snap.phase === 'ended' && snap.ended) {
+        recState = `${snap.ended.name} ${STOP_TEXT[snap.ended.by] || 'stopped'}`;
+    } else {
+        recState = 'Ready';
+    }
+    setText(byId('recState'), recState);
+    const summary = snap.summary ? summaryText(snap.summary) : '';
+    setText(byId('summary'), summary);
+}
+
+function sanitizeFilename(name) {
+    return (name || 'dualrecording').replace(/[^\w\d.-]+/g, '_').slice(0, 60);
+}
+
+function download(filename, text, type) {
+    const blob = new Blob([text], {type});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = filename;
+    link.style.display = 'none';
+    link.href = url;
+    document.body.appendChild(link);
+    try {
+        link.click();
+    } finally {
+        URL.revokeObjectURL(url);
+        link.remove();
+    }
+}
+
+async function refreshRecordings() {
+    const el = byId('recordings');
+    let items = [];
+    try {
+        items = await recorder.store.list();
+    } catch (e) {
+        console.warn('Could not list recordings', e);
+    }
+    if (!items.length) {
+        el.innerHTML = '<div class="rec-empty">No recordings yet.</div>';
+        return;
+    }
+    el.innerHTML = items.map(item => {
+        let date = '';
+        try {
+            date = new Date(item.startedAt).toLocaleString('de-DE', {
+                day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+            });
+        } catch {
+            date = String(item.startedAt);
+        }
+        const meta = [date, fmtClock(item.durationS), `${item.sampleCount} samples`];
+        const s = item.summary;
+        if (s?.pedal?.power != null) meta.push(`Ø pedal ${s.pedal.power} W`);
+        if (s?.zwift?.power != null) meta.push(`Ø Zwift ${s.zwift.power} W`);
+        if (s?.meanDelta != null) meta.push(`Δ ${s.meanDelta > 0 ? '+' : ''}${s.meanDelta} W`);
+        if (s?.balanceLeft != null) meta.push(`L/R ${s.balanceLeft}/${s.balanceRight}`);
+        return `<div class="rec-item" data-id="${common.sanitizeAttr(item.id)}">
+            <div class="rec-name">${common.sanitize(item.name || '-')}</div>
+            <div class="rec-meta">${common.sanitize(meta.join(' · '))}</div>
+            <div class="rec-actions">
+                <a data-action="export-json" title="Download JSON">JSON</a>
+                <a data-action="export-csv" title="Download CSV">CSV</a>
+                <a class="danger" data-action="delete" title="Delete recording">Delete</a>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+async function requestWakeLock() {
+    try {
+        if (navigator.wakeLock?.request) {
+            wakeLock = await navigator.wakeLock.request('screen');
+        }
+    } catch {
+        wakeLock = null;
+    }
+}
+
+function releaseWakeLock() {
+    try {
+        wakeLock?.release?.();
+    } catch {
+        // ignore
+    }
+    wakeLock = null;
+}
+
+async function handleRecordingAction(action, id) {
+    if (action === 'refresh') {
+        await refreshRecordings();
+        return;
+    }
+    if (action === 'connect') {
+        if (!central.isAvailable()) {
+            setStatus(PROBLEM_TEXT.unsupported);
+            return;
+        }
+        setStatus('Choose your power pedals in the Bluetooth dialog...');
+        await recorder.connectMeter(central);
+        const snap = recorder.snapshot();
+        setStatus(snap.meter ? 'Pedals connected.' :
+            snap.problem ? (PROBLEM_TEXT[snap.problem] || 'Connection failed.') : '');
+        return;
+    }
+    if (action === 'reconnect') {
+        await recorder.reconnectMeter();
+        setStatus(recorder.meter?.link === 'connected' ? 'Pedals reconnected.' : 'Reconnect failed.');
+        return;
+    }
+    if (action === 'forget') {
+        if (recorder.phase === 'recording') return;
+        await recorder.forgetMeter();
+        setStatus('Pedals disconnected.');
+        return;
+    }
+    if (action === 'start') {
+        if (recorder.start()) {
+            setStatus('Recording started.');
+            await requestWakeLock();
+        } else {
+            setStatus('Connect the pedals first.');
+        }
+        return;
+    }
+    if (action === 'stop') {
+        recorder.stop('stop');
+        releaseWakeLock();
+        await recorder.persist();
+        setStatus('Recording stopped and saved.');
+        await refreshRecordings();
+        return;
+    }
+    // Aufnahmen-Liste
+    if (!id) return;
+    if (action === 'delete') {
+        if (confirm('Delete this recording?')) {
+            await recorder.store.remove(id);
+            await refreshRecordings();
+            setStatus('Recording deleted.');
+        }
+        return;
+    }
+    if (action === 'export-json' || action === 'export-csv') {
+        const recording = await recorder.store.get(id);
+        if (!recording) {
+            setStatus('Recording not found.');
+            return;
+        }
+        const base = sanitizeFilename(recording.name);
+        if (action === 'export-json') {
+            download(`${base}.json`, recordingToJson(recording), 'application/json');
+        } else {
+            download(`${base}.csv`, recordingToCsv(recording), 'text/csv');
+        }
+        setStatus(`Exported ${base}.${action === 'export-json' ? 'json' : 'csv'}`);
+    }
+}
+
+export async function main() {
+    common.initInteractionListeners();
+    await initGameConnection(doc);
+    initSettingsReactions(doc, () => render());
+    setBackground(doc);
+
+    common.subscribe('athlete/watching', watching => {
+        recorder.ingestZwift(Date.now(), {
+            athleteId: watching.athleteId,
+            name: watching.athlete?.sanitizedFullname || watching.athlete?.fLast || null,
+            power: watching.state?.power,
+            heartrate: watching.state?.heartrate,
+            cadence: watching.state?.cadence,
+            speed: watching.state?.speed,
+        });
+    }, {source: 'pedalsZwift'});
+
+    recorder.subscribe(() => render());
+    setInterval(() => recorder.update(), 250);
+    setInterval(() => render(), 500);
+
+    document.addEventListener('click', async ev => {
+        const actionEl = ev.target.closest('[data-action]');
+        if (!actionEl) return;
+        ev.preventDefault();
+        const action = actionEl.dataset.action;
+        const item = actionEl.closest('.rec-item');
+        const id = item ? item.dataset.id : null;
+        if (item) {
+            ev.stopPropagation();
+        }
+        await handleRecordingAction(action, id);
+    });
+
+    window.addEventListener('beforeunload', ev => {
+        if (recorder.phase === 'recording') {
+            ev.preventDefault();
+            ev.returnValue = '';
+        }
+    });
+    window.addEventListener('pagehide', () => {
+        if (recorder.phase === 'recording') {
+            recorder.update();
+            void recorder.persist();
+        }
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && recorder.phase === 'recording') {
+            void requestWakeLock();
+        }
+    });
+
+    if (!central.isAvailable()) {
+        setStatus(PROBLEM_TEXT.unsupported);
+    }
+    render();
+    await refreshRecordings();
+}

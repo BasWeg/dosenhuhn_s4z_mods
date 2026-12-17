@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en" tabindex="0" data-settings-key="dosenhuhn_pedals_settings_v1">
+    <head>
+        <meta charset="utf-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+        <meta name="apple-mobile-web-app-capable" content="yes"/>
+        <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline';"/>
+
+        <title>Mod: power pedals dual recording</title>
+
+        <script type="module">
+            import {main} from './src/pedals.mjs';
+            main();
+        </script>
+        <link id="favicon" rel="shortcut icon" href="/pages/images/favicon.png"/>
+        <link rel="stylesheet" href="/pages/css/common.css"/>
+        <link rel="stylesheet" href="/pages/css/nearby.css"/>
+        <style>
+            html {
+                font-size: 4.4mm;
+            }
+            body {
+                overflow: hidden;
+            }
+            #content {
+                display: flex;
+                flex-direction: column;
+                gap: 0.4em;
+                padding: 0.5em 0.7em 0.8em;
+            }
+            .panel {
+                border-radius: 0.4em;
+                padding: 0.45em 0.6em;
+                background: rgba(255, 255, 255, 0.06);
+            }
+            .row {
+                display: flex;
+                align-items: center;
+                gap: 0.4em;
+            }
+            .row .grow {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+            #deviceStatus {
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            #deviceMeta {
+                font-size: 0.72em;
+                opacity: 0.75;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                min-height: 1.1em;
+            }
+            .std.button {
+                padding: 0.25em 0.65em;
+                border-radius: 0.3em;
+                background: rgba(255, 255, 255, 0.12);
+                cursor: pointer;
+                white-space: nowrap;
+                font-size: 0.82em;
+                user-select: none;
+            }
+            .std.button:hover {
+                background: rgba(255, 255, 255, 0.22);
+            }
+            .std.button.disabled {
+                opacity: 0.4;
+                pointer-events: none;
+            }
+            .std.button.danger {
+                background: rgba(200, 40, 40, 0.55);
+            }
+            .std.button.primary {
+                background: rgba(30, 140, 60, 0.65);
+            }
+            .live-grid {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 0.35em;
+            }
+            .cell {
+                background: rgba(255, 255, 255, 0.06);
+                border-radius: 0.35em;
+                padding: 0.3em 0.35em;
+                text-align: center;
+                min-width: 0;
+            }
+            .cell .label {
+                font-size: 0.62em;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                opacity: 0.7;
+                font-variant: all-small-caps;
+            }
+            .cell .value {
+                font-size: 1.35em;
+                font-weight: 600;
+                line-height: 1.15;
+                white-space: nowrap;
+            }
+            .cell .value small {
+                font-size: 0.55em;
+                font-weight: 400;
+                opacity: 0.75;
+                margin-left: 0.15em;
+            }
+            .cell.main .value {
+                font-size: 1.65em;
+            }
+            .cell.zwift .value {
+                opacity: 0.9;
+            }
+            .balance .value {
+                font-size: 1.1em;
+            }
+            .balance-bar {
+                display: flex;
+                height: 0.85em;
+                border-radius: 0.45em;
+                overflow: hidden;
+                background: rgba(255, 255, 255, 0.12);
+                margin: 0.25em 0 0.15em;
+            }
+            .balance-bar .left {
+                background: #e2554a;
+                width: 50%;
+            }
+            .balance-bar .right {
+                background: #4a9be2;
+                flex: 1 1 auto;
+            }
+            .balance-labels {
+                display: flex;
+                justify-content: space-between;
+                font-size: 0.85em;
+                font-weight: 600;
+            }
+            .rec-line {
+                display: flex;
+                align-items: center;
+                gap: 0.5em;
+                font-size: 0.82em;
+            }
+            #recElapsed {
+                font-variant-numeric: tabular-nums;
+                font-weight: 600;
+                font-size: 1.1em;
+            }
+            #demo {
+                font-size: 0.78em;
+                opacity: 0.85;
+                min-height: 1.2em;
+                word-break: break-word;
+            }
+            #summary {
+                font-size: 0.74em;
+                opacity: 0.85;
+                line-height: 1.35;
+                white-space: pre-line;
+            }
+            hr {
+                border: 0;
+                border-top: 1px solid rgba(255, 255, 255, 0.15);
+                margin: 0.2em 0;
+            }
+            .rec-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-variant: all-small-caps;
+                font-weight: 600;
+                letter-spacing: 0.04em;
+            }
+            #recordings {
+                overflow-y: auto;
+                max-height: 16em;
+                display: flex;
+                flex-direction: column;
+                gap: 0.3em;
+                padding-right: 0.15em;
+            }
+            .rec-item {
+                background: rgba(255, 255, 255, 0.06);
+                border-radius: 0.35em;
+                padding: 0.3em 0.45em;
+            }
+            .rec-item .rec-name {
+                font-size: 0.82em;
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .rec-item .rec-meta {
+                font-size: 0.68em;
+                opacity: 0.75;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .rec-item .rec-actions {
+                display: flex;
+                gap: 0.5em;
+                font-size: 0.7em;
+                margin-top: 0.15em;
+            }
+            .rec-item .rec-actions a {
+                cursor: pointer;
+                text-decoration: underline;
+                opacity: 0.85;
+            }
+            .rec-item .rec-actions a.danger {
+                color: #ff8a80;
+            }
+            .rec-empty {
+                font-size: 0.72em;
+                opacity: 0.6;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="titlebar">
+            <header>
+                <div class="logo"><img title="icon" src="/pages/images/icon128.png"/></div>
+                <div class="title">MOD: power pedals / dual recording</div>
+                <div class="filler"></div>
+                <div class="buttons">
+                    <div title="Minimize" class="button minimize electron-only"><ms>minimize</ms></div>
+                    <div title="Close this window" class="button close electron-only"><ms>close</ms></div>
+                </div>
+            </header>
+        </div>
+        <div id="content">
+            <div class="panel">
+                <div class="row">
+                    <div class="grow">
+                        <div id="deviceStatus">No pedals connected</div>
+                        <div id="deviceMeta"></div>
+                    </div>
+                    <div class="std button primary" id="connectBtn" data-action="connect">Connect</div>
+                    <div class="std button" id="reconnectBtn" data-action="reconnect" style="display:none">Reconnect</div>
+                    <div class="std button" id="forgetBtn" data-action="forget" style="display:none">Disconnect</div>
+                </div>
+            </div>
+
+            <div class="live-grid">
+                <div class="cell main">
+                    <div class="label">Pedals (3s)</div>
+                    <div class="value" id="pedalPower">-</div>
+                </div>
+                <div class="cell zwift">
+                    <div class="label">Zwift (3s)</div>
+                    <div class="value" id="zwiftPower">-</div>
+                </div>
+                <div class="cell">
+                    <div class="label">Delta</div>
+                    <div class="value" id="powerDelta">-</div>
+                </div>
+                <div class="cell">
+                    <div class="label">Cadence</div>
+                    <div class="value" id="pedalCadence">-</div>
+                </div>
+                <div class="cell">
+                    <div class="label">Avg pedals</div>
+                    <div class="value" id="pedalAvg">-</div>
+                </div>
+                <div class="cell">
+                    <div class="label">Avg Zwift</div>
+                    <div class="value" id="zwiftAvg">-</div>
+                </div>
+                <div class="cell">
+                    <div class="label">HR (Zwift)</div>
+                    <div class="value" id="zwiftHr">-</div>
+                </div>
+                <div class="cell">
+                    <div class="label">Samples</div>
+                    <div class="value" id="sampleCount">0</div>
+                </div>
+                <div class="cell">
+                    <div class="label">Elapsed</div>
+                    <div class="value" id="recElapsed">0:00</div>
+                </div>
+            </div>
+
+            <div class="panel balance">
+                <div class="label" style="font-size:0.62em; text-transform:uppercase; letter-spacing:0.04em; opacity:0.7; font-variant:all-small-caps;">L / R balance</div>
+                <div class="balance-bar">
+                    <div class="left" id="balanceLeftBar"></div>
+                    <div class="right" id="balanceRightBar"></div>
+                </div>
+                <div class="balance-labels">
+                    <span id="balanceLeft">-</span>
+                    <span id="balanceRight">-</span>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="row rec-line">
+                    <div class="std button primary" id="startBtn" data-action="start">Start recording</div>
+                    <div class="std button danger" id="stopBtn" data-action="stop" style="display:none">Stop</div>
+                    <div class="grow" id="recState">Ready</div>
+                </div>
+                <div id="summary"></div>
+            </div>
+
+            <div id="demo"></div>
+
+            <hr>
+
+            <div class="rec-header">
+                <span>Recordings</span>
+                <div class="std button" data-action="refresh">Refresh</div>
+            </div>
+            <div id="recordings">
+                <div class="rec-empty">No recordings yet.</div>
+            </div>
+        </div>
+    </body>
+</html>
