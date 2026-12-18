@@ -240,28 +240,56 @@
             table.checks {
                 width: 100%;
                 border-collapse: collapse;
-                font-size: 0.78em;
+                font-size: 0.76em;
+            }
+            table.checks th {
+                font-size: 0.9em;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 0.03em;
+                opacity: 0.82;
+                font-variant: all-small-caps;
+                text-align: right;
+                padding: 0 0.25em 0.25em;
+                white-space: nowrap;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+            }
+            table.checks th:first-child {
+                text-align: left;
             }
             table.checks td {
                 padding: 0.28em 0.25em;
                 border-top: 1px solid rgba(255, 255, 255, 0.14);
                 vertical-align: top;
             }
-            table.checks tr:first-child td {
+            table.checks tbody tr:first-child td {
                 border-top: 0;
+            }
+            table.checks td.check-label {
+                text-align: left;
+                padding-right: 0.5em;
+            }
+            table.checks td.num {
+                text-align: right;
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;
+                padding-left: 0.35em;
             }
             table.checks td.value {
                 text-align: right;
                 font-weight: 600;
                 white-space: nowrap;
                 font-variant-numeric: tabular-nums;
-                padding-left: 0.6em;
+                padding-left: 0.45em;
             }
             table.checks td.status-cell {
                 width: 1%;
                 text-align: right;
                 white-space: nowrap;
-                padding-left: 0.45em;
+                padding-left: 0.4em;
+            }
+            table.checks .dim {
+                opacity: 0.4;
             }
             table.checks .desc {
                 font-size: 0.85em;
