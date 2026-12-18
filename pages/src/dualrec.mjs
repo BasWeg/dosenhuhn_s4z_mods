@@ -88,6 +88,18 @@ function averagePositive(values) {
     return count ? Math.round(sum / count) : null;
 }
 
+function averagePositive1(values) {
+    let sum = 0;
+    let count = 0;
+    for (const value of values) {
+        if (value !== null && Number.isFinite(value) && value > 0) {
+            sum += value;
+            count++;
+        }
+    }
+    return count ? Math.round(sum / count * 10) / 10 : null;
+}
+
 function averageNumbers(values) {
     let sum = 0;
     let count = 0;
@@ -253,6 +265,7 @@ function comparePedalsToZwift(samples) {
 
     let noPedallingSeconds = 0;
     const cadenceDiffs = [];
+    let cadenceDeltaSum = 0;
     for (let i = 0; i < length; i++) {
         const refPower = zwift[i];
         const meterPower = pedal[i];
@@ -265,6 +278,7 @@ function comparePedalsToZwift(samples) {
         const b = zwiftCadence[i];
         if (a != null && b != null && a > 0 && b > 0) {
             cadenceDiffs.push(Math.abs(a - b));
+            cadenceDeltaSum += a - b;
         }
     }
     const cadenceMedian = medianOrNull(cadenceDiffs);
@@ -277,6 +291,7 @@ function comparePedalsToZwift(samples) {
         hardEfforts,
         noPedallingSeconds,
         cadenceGapRpm: cadenceMedian === null ? null : round1(cadenceMedian),
+        cadenceMeanDeltaRpm: cadenceDiffs.length ? round1(cadenceDeltaSum / cadenceDiffs.length) : null,
         cadencePairs: cadenceDiffs.length,
     };
 }
@@ -331,8 +346,8 @@ export function summarizeRecording(recording) {
         balanceLeft,
         balanceRight: balanceLeft !== null ? Math.round((100 - balanceLeft) * 10) / 10 : null,
         heartRate: averagePositive(samples.map(s => s.zwiftHeartRate)),
-        cadence: averagePositive(samples.map(s => s.cadence)),
-        zwiftCadence: averagePositive(samples.map(s => s.zwiftCadence)),
+        cadence: averagePositive1(samples.map(s => s.cadence)),
+        zwiftCadence: averagePositive1(samples.map(s => s.zwiftCadence)),
         pairedSamples: paired,
         meanDelta: paired ? Math.round(deltaSum / paired * 10) / 10 : null,
         meanAbsDelta: paired ? Math.round(absDeltaSum / paired * 10) / 10 : null,

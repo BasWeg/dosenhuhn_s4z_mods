@@ -317,7 +317,8 @@ function showRecordingChart(recording) {
     if (!recordingChart) {
         recordingChart = echarts.init(byId('recordingChart'), 'sauce', {renderer: 'svg'});
     }
-    const summary = (recording.summary && recording.summary.compare) ?
+    const summary = (recording.summary && recording.summary.compare &&
+        recording.summary.compare.cadenceMeanDeltaRpm !== undefined) ?
         recording.summary : summarizeRecording(recording);
     setText(byId('recordingSummary'), summaryText(summary));
     setHTML(byId('recordingChecks'), compareTableHtml(summary));
@@ -511,6 +512,7 @@ function pctText(value) {
 
 function summaryText(summary) {
     if (!summary) return '';
+    const compare = summary.compare;
     const lines = [];
     const paired = summary.meanDelta != null ?
         ` · Δ ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W (abs ${summary.meanAbsDelta} W, n=${summary.pairedSamples})` : '';
@@ -530,7 +532,14 @@ function summaryText(summary) {
         extra.push(`Balance ${summary.balanceLeft}% / ${summary.balanceRight}%`);
     }
     if (summary.heartRate != null) extra.push(`HR ${summary.heartRate}`);
-    if (summary.cadence != null) extra.push(`Cadence ${summary.cadence}`);
+    if (summary.cadence != null || summary.zwiftCadence != null) {
+        let cadenceText = `Cadence ${fmtNumber(summary.cadence, 1)} / ${fmtNumber(summary.zwiftCadence, 1)} rpm`;
+        if (compare && compare.cadenceMeanDeltaRpm != null && compare.cadencePairs >= 60) {
+            const d = compare.cadenceMeanDeltaRpm;
+            cadenceText += ` (Δ ${d > 0 ? '+' : ''}${d.toFixed(1)} rpm)`;
+        }
+        extra.push(cadenceText);
+    }
     if (extra.length) lines.push(extra.join(' · '));
     return lines.join('\n');
 }
@@ -561,8 +570,13 @@ function compareTableHtml(summary) {
     if (compare.cadenceGapRpm != null && compare.cadencePairs >= 60) {
         rows.push(row('Cadence median Δ', `${compare.cadenceGapRpm} rpm`,
             `n=${compare.cadencePairs}`));
+        const meanDelta = compare.cadenceMeanDeltaRpm;
+        rows.push(row('Cadence mean Δ (signed)',
+            meanDelta == null ? '-' : `${meanDelta > 0 ? '+' : ''}${meanDelta.toFixed(1)} rpm`,
+            'pedals − Zwift'));
     } else {
         rows.push(row('Cadence median Δ', '-', `n=${compare.cadencePairs}`));
+        rows.push(row('Cadence mean Δ (signed)', '-', 'pedals − Zwift'));
     }
     return `<table class="checks">${rows.join('')}</table>`;
 }
