@@ -679,18 +679,19 @@ function compareTableHtml(summary) {
     }
     rows.push(row('Zwift power without pedalling', dash, dash,
         `${compare.noPedallingSeconds} s`, '', ratings.noPedalling));
-    const cadAvgHint = `Ø Pedals ${fmtNumber(summary.cadence, 1)} · Ø Zwift ${fmtNumber(summary.zwiftCadence, 1)} rpm`;
+    const cadAvgPedal = summary.cadence != null ? `${fmtNumber(summary.cadence, 1)} rpm` : dash;
+    const cadAvgZwift = summary.zwiftCadence != null ? `${fmtNumber(summary.zwiftCadence, 1)} rpm` : dash;
+    const meanDelta = compare.cadenceMeanDeltaRpm;
+    const cadMeanText = meanDelta == null ? '-' : `${meanDelta > 0 ? '+' : ''}${meanDelta.toFixed(1)} rpm`;
+    rows.push(row('Cadence', cadAvgPedal, cadAvgZwift, cadMeanText,
+        `Ø over valid samples · mean Δ pedals − Zwift · n=${compare.cadencePairs}`,
+        compare.cadencePairs >= 60 ? ratings.cadenceMean : null));
     if (compare.cadenceGapRpm != null && compare.cadencePairs >= 60) {
         rows.push(row('Cadence median Δ', dash, dash,
-            `${compare.cadenceGapRpm} rpm`, `${cadAvgHint} · n=${compare.cadencePairs}`,
+            `${compare.cadenceGapRpm} rpm`, `median |Δ| · n=${compare.cadencePairs}`,
             ratings.cadenceMedian));
-        const meanDelta = compare.cadenceMeanDeltaRpm;
-        rows.push(row('Cadence mean Δ (signed)', dash, dash,
-            meanDelta == null ? '-' : `${meanDelta > 0 ? '+' : ''}${meanDelta.toFixed(1)} rpm`,
-            'pedals − Zwift', ratings.cadenceMean));
     } else {
-        rows.push(row('Cadence median Δ', dash, dash, '-', `${cadAvgHint} · n=${compare.cadencePairs}`, null));
-        rows.push(row('Cadence mean Δ (signed)', dash, dash, '-', 'pedals − Zwift', null));
+        rows.push(row('Cadence median Δ', dash, dash, '-', `n=${compare.cadencePairs}`, null));
     }
     return '<div class="checks-hint">All values compare <b>pedals vs Zwift</b> ' +
         '(W/rpm deltas = pedals − Zwift). % = (pedals − Zwift) / Zwift · 100 → ' +
@@ -891,7 +892,7 @@ async function refreshRecordings() {
             <div class="rec-name">${common.sanitize(item.name || '-')}</div>
             <div class="rec-meta">${common.sanitize(meta.join(' · '))}</div>
             <div class="rec-actions">
-                <button type="button" data-action="chart" title="Show chart"><ms>area_chart</ms>Chart</button>
+                <button type="button" data-action="chart" title="Show recording data (chart, summary, checks)"><ms>area_chart</ms>Data</button>
                 <button type="button" data-action="export-json" title="Download JSON"><ms>download</ms>JSON</button>
                 <button type="button" data-action="export-csv" title="Download CSV"><ms>table</ms>CSV</button>
                 <button type="button" class="danger" data-action="delete" title="Delete recording"><ms>delete_forever</ms>Delete</button>
