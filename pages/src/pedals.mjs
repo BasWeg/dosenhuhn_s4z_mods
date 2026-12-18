@@ -611,7 +611,7 @@ function summaryText(summary) {
     const compare = summary.compare;
     const lines = [];
     const paired = summary.meanDelta != null ?
-        ` · Δ ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W (abs ${summary.meanAbsDelta} W, n=${summary.pairedSamples})` : '';
+        ` · Δ(P−Z) ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W (abs ${summary.meanAbsDelta} W, n=${summary.pairedSamples})` : '';
     lines.push(`Avg pedals ${fmtNumber(summary.pedal?.power)} W · Avg Zwift ${fmtNumber(summary.zwift?.power)} W${paired}`);
     const bestLine = (best) => [5, 60, 300, 1200]
         .map(d => `${bestLabel(d)} ${best?.[String(d)] ?? '-'}`).join(' / ');
@@ -657,7 +657,7 @@ function compareTableHtml(summary) {
         `<td class="value">${value}</td>` +
         `<td class="status-cell">${ratingBadge(rating)}</td></tr>`;
     const deltaHint = summary.meanDelta != null ?
-        `Δ ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W · abs ${summary.meanAbsDelta} W · n=${summary.pairedSamples}` : '';
+        `Δ(P−Z) ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W · abs ${summary.meanAbsDelta} W · n=${summary.pairedSamples}` : '';
     rows.push(row('Deviation (median, 5 s bins)', pctText(compare.gapPct), deltaHint, ratings.gap));
     if (compare.driftEarlyPct != null && compare.driftLatePct != null) {
         rows.push(row('Drift (start → end)',
@@ -688,7 +688,10 @@ function compareTableHtml(summary) {
         rows.push(row('Cadence median Δ', '-', `n=${compare.cadencePairs}`, null));
         rows.push(row('Cadence mean Δ (signed)', '-', 'pedals − Zwift', null));
     }
-    return `<table class="checks">${rows.join('')}</table>` +
+    return '<div class="checks-hint">All values compare <b>pedals vs Zwift</b> ' +
+        '(W/rpm deltas = pedals − Zwift). % = (pedals − Zwift) / Zwift · 100 → ' +
+        '<b>+</b> means pedals are higher, <b>−</b> means Zwift is higher.</div>' +
+        `<table class="checks">${rows.join('')}</table>` +
         '<div class="checks-legend">Rating: OK / WARN / HIGH – deviation ≤ 2 / ≤ 5 / &gt; 5 %, ' +
         'drift ≤ 1.5 / ≤ 3 %, cadence ≤ 2 / ≤ 5 rpm, no pedalling 0 / ≤ 4 s</div>';
 }
