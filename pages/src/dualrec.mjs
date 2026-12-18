@@ -305,6 +305,10 @@ function comparePedalsToZwift(samples) {
     }
     const cadenceMedian = medianOrNull(cadenceDiffs);
 
+    const pedalAverage = averageNumbers(pedal);
+    const zwiftAverage = averageNumbers(zwift);
+    const avgPctRaw = percentDifference(pedalAverage, zwiftAverage);
+    const avgPct = avgPctRaw === null ? null : round1(avgPctRaw);
     const gapRatingValue = gapPct === null ? null : round1(gapPct);
     const earlyValue = earlyPct === null ? null : round1(earlyPct);
     const lateValue = latePct === null ? null : round1(latePct);
@@ -315,6 +319,7 @@ function comparePedalsToZwift(samples) {
         peakRatings[key] = rateAbsPct(value);
     }
     return {
+        avgPct,
         gapPct: gapRatingValue,
         driftEarlyPct: earlyValue,
         driftLatePct: lateValue,
@@ -326,6 +331,7 @@ function comparePedalsToZwift(samples) {
         cadenceMeanDeltaRpm: cadenceMean,
         cadencePairs: cadenceDiffs.length,
         ratings: {
+            avgPower: rateAbsPct(avgPct),
             gap: rateAbsPct(gapRatingValue),
             drift: rateDrift(earlyValue, lateValue),
             peaks: peakRatings,
