@@ -318,6 +318,7 @@ function pedalInfoText(info) {
     if (info.firmware) parts.push(`FW ${info.firmware}`);
     if (info.hardware) parts.push(`HW ${info.hardware}`);
     if (info.software) parts.push(`SW ${info.software}`);
+    if (info.crankLengthMm != null) parts.push(`Crank ${info.crankLengthMm} mm`);
     if (info.battery != null) parts.push(`Battery ${info.battery}%`);
     return parts.join(' · ');
 }
@@ -627,6 +628,7 @@ function render(snap = recorder.snapshot()) {
         if (info.name) meta.push(info.name);
         if (info.serial) meta.push(`S/N ${info.serial}`);
         if (info.firmware) meta.push(`FW ${info.firmware}`);
+        if (info.crankLengthMm != null) meta.push(`Crank ${info.crankLengthMm} mm`);
         if (info.battery != null) meta.push(`Battery ${info.battery}%`);
         metaText = meta.join(' · ');
     }

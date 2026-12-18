@@ -371,6 +371,7 @@ export function recordingToCsv(recording) {
     if (label) meterParts.push(cleanMeta(label));
     if (meter.serial) meterParts.push(`S/N ${cleanMeta(meter.serial)}`);
     if (meter.firmware) meterParts.push(`FW ${cleanMeta(meter.firmware)}`);
+    if (meter.crankLengthMm != null) meterParts.push(`crank ${meter.crankLengthMm} mm`);
     if (meter.battery != null) meterParts.push(`battery ${meter.battery}%`);
     if (meterParts.length) meta.push(`# pedals: ${meterParts.join(' · ')}`);
     if (recording.zwift) {

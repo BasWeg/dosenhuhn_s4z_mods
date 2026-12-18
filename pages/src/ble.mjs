@@ -5,6 +5,12 @@
 export const CPS_SERVICE = '00001818-0000-1000-8000-00805f9b34fb';
 export const CPS_MEASUREMENT = '00002a63-0000-1000-8000-00805f9b34fb';
 export const CPS_FEATURE = '00002a65-0000-1000-8000-00805f9b34fb';
+export const CRANK_LENGTH = '00002a5b-0000-1000-8000-00805f9b34fb';
+
+// Nordic UART (Assioma text console, e.g. `getparam` for crank length).
+export const NUS_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+export const NUS_TX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+export const NUS_RX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
 export const HEART_RATE_SERVICE = '0000180d-0000-1000-8000-00805f9b34fb';
 export const HEART_RATE_MEASUREMENT = '00002a37-0000-1000-8000-00805f9b34fb';
@@ -28,7 +34,7 @@ export const TRAINER_SERVICES = [
 
 export const POWER_METER_FILTER = {
     services: [CPS_SERVICE],
-    optionalServices: [BATTERY_SERVICE, DEVICE_INFO_SERVICE],
+    optionalServices: [BATTERY_SERVICE, DEVICE_INFO_SERVICE, NUS_SERVICE],
 };
 
 export const HEART_RATE_FILTER = {
@@ -329,12 +335,94 @@ export async function readDeviceInfo(connection) {
     return info;
 }
 
+// Crank Length characteristic (0x2A5B): uint16 little endian in 0.5 mm steps,
+// 0xFFFF = unknown.
+export function parseCrankLength(value) {
+    if (!value || value.byteLength < 2) return null;
+    const raw = value.getUint16(0, true);
+    if (raw === 0 || raw === 0xffff) return null;
+    const mm = raw * 0.5;
+    return mm >= 50 && mm <= 300 ? mm : null;
+}
+
+async function readCrankLengthGatt(connection) {
+    try {
+        const characteristic = await withTimeout(
+            connection.getCharacteristic(CPS_SERVICE, CRANK_LENGTH), READ_TIMEOUT, null);
+        if (!characteristic) return null;
+        const value = await withTimeout(characteristic.read(), READ_TIMEOUT, null);
+        return parseCrankLength(value);
+    } catch {
+        return null;
+    }
+}
+
+// Liest die Kurbellaenge aus einer Assioma-Konsolenantwort (`getparam`).
+export function parseConsoleCrankLength(text) {
+    if (!text) return null;
+    const patterns = [
+        /crank[^\n:=]*[:=]\s*([0-9]+(?:[.,][0-9]+)?)/i,
+        /^\s*cl\s*[:=]\s*([0-9]+(?:[.,][0-9]+)?)/im,
+    ];
+    for (const pattern of patterns) {
+        const match = pattern.exec(text);
+        if (!match) continue;
+        const mm = Number(match[1].replace(',', '.'));
+        if (Number.isFinite(mm) && mm >= 50 && mm <= 300) return mm;
+    }
+    return null;
+}
+
+async function readAssiomaCrankLengthConsole(connection, timeoutMs = 1400) {
+    let unsubscribe = null;
+    try {
+        const tx = await withTimeout(
+            connection.getCharacteristic(NUS_SERVICE, NUS_TX), 800, null);
+        const rx = await withTimeout(
+            connection.getCharacteristic(NUS_SERVICE, NUS_RX), 800, null);
+        if (!tx || !rx) return null;
+        const decoder = new TextDecoder('utf-8');
+        let text = '';
+        let done;
+        const complete = new Promise(resolve => {
+            done = resolve;
+        });
+        unsubscribe = await rx.subscribe(value => {
+            if (!value.byteLength) return;
+            text += decoder.decode(
+                new Uint8Array(value.buffer, value.byteOffset, value.byteLength), {stream: true});
+            if (/\n\r?\n>\s*$/.test(text.replace(/\r/g, ''))) done();
+        });
+        try {
+            await tx.write(new TextEncoder().encode('getparam\n'));
+            await Promise.race([complete, new Promise(resolve => setTimeout(resolve, timeoutMs))]);
+        } finally {
+            const unsub = unsubscribe;
+            unsubscribe = null;
+            await unsub?.().catch(() => undefined);
+        }
+        return parseConsoleCrankLength(text);
+    } catch {
+        if (unsubscribe) {
+            await unsubscribe().catch(() => undefined);
+        }
+        return null;
+    }
+}
+
 export async function describeDevice(connection) {
-    const [info, battery] = await Promise.all([
+    const crankPromise = (async () => {
+        const fromGatt = await readCrankLengthGatt(connection);
+        return fromGatt !== null ? fromGatt : readAssiomaCrankLengthConsole(connection);
+    })();
+    const [info, battery, crankLengthMm] = await Promise.all([
         readDeviceInfo(connection),
         readBatteryLevel(connection),
+        crankPromise,
     ]);
-    return {name: connection.device.name, ...info, battery};
+    const result = {name: connection.device.name, ...info, battery};
+    if (crankLengthMm != null) result.crankLengthMm = crankLengthMm;
+    return result;
 }
 
 /**
