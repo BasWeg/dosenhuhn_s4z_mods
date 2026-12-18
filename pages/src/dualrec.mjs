@@ -286,9 +286,17 @@ function comparePedalsToZwift(samples) {
     }
 
     let noPedallingSeconds = 0;
+    let noPedalPowerSeconds = 0;
+    let noZwiftPowerSeconds = 0;
+    let noDataSeconds = 0;
     const cadenceDiffs = [];
     let cadenceDeltaSum = 0;
     for (let i = 0; i < length; i++) {
+        const missingPedal = pedal[i] == null || !Number.isFinite(pedal[i]);
+        const missingZwift = zwift[i] == null || !Number.isFinite(zwift[i]);
+        if (missingPedal) noPedalPowerSeconds++;
+        if (missingZwift) noZwiftPowerSeconds++;
+        if (missingPedal || missingZwift) noDataSeconds++;
         const refPower = zwift[i];
         const meterPower = pedal[i];
         const cadence = pedalCadence[i];
@@ -327,6 +335,9 @@ function comparePedalsToZwift(samples) {
         peakValues,
         hardEfforts,
         noPedallingSeconds,
+        noDataSeconds,
+        noPedalPowerSeconds,
+        noZwiftPowerSeconds,
         cadenceGapRpm: cadenceGap,
         cadenceMeanDeltaRpm: cadenceMean,
         cadencePairs: cadenceDiffs.length,

@@ -417,6 +417,7 @@ function showRecordingChart(recording) {
         recording.summary.compare.ratings !== undefined &&
         recording.summary.compare.peakValues !== undefined &&
         recording.summary.compare.avgPct !== undefined &&
+        recording.summary.compare.noDataSeconds !== undefined &&
         recording.summary.compare.peaks?.['5'] !== undefined) ?
         recording.summary : summarizeRecording(recording);
     setText(byId('recordingSummary'), summaryText(summary));
@@ -677,6 +678,9 @@ function compareTableHtml(summary) {
     } else {
         rows.push(row('Hard efforts (> 150 % avg)', dash, dash, '-', 'less than 30 s', null));
     }
+    rows.push(row('No data (missing power)', `${compare.noPedalPowerSeconds ?? 0} s`,
+        `${compare.noZwiftPowerSeconds ?? 0} s`, `${compare.noDataSeconds ?? 0} s`,
+        'missing power samples per source · Δ = seconds without comparison', null));
     rows.push(row('Zwift power without pedalling', dash, dash,
         `${compare.noPedallingSeconds} s`, '', ratings.noPedalling));
     const cadAvgPedal = summary.cadence != null ? `${fmtNumber(summary.cadence, 1)} rpm` : dash;
