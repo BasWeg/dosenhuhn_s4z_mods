@@ -249,11 +249,16 @@ function comparePedalsToZwift(samples) {
     const latePct = percentDeltaFromBins(bins.filter(bin => bin.start >= (length * 3) / 4));
 
     const peaks = {};
-    for (const duration of [15, 60, 300, 1200]) {
+    const peakValues = {};
+    for (const duration of [5, 15, 60, 300, 1200]) {
         const a = bestAverageValue(pedal, mask, duration);
         const b = bestAverageValue(zwift, mask, duration);
         const pct = percentDifference(a, b);
         peaks[String(duration)] = pct === null ? null : round1(pct);
+        peakValues[String(duration)] = {
+            pedal: a === null ? null : Math.round(a),
+            zwift: b === null ? null : Math.round(b),
+        };
     }
 
     let refSum = 0;
@@ -314,6 +319,7 @@ function comparePedalsToZwift(samples) {
         driftEarlyPct: earlyValue,
         driftLatePct: lateValue,
         peaks,
+        peakValues,
         hardEfforts,
         noPedallingSeconds,
         cadenceGapRpm: cadenceGap,

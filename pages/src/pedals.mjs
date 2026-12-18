@@ -414,7 +414,9 @@ function showRecordingChart(recording) {
     }
     const summary = (recording.summary && recording.summary.compare &&
         recording.summary.compare.cadenceMeanDeltaRpm !== undefined &&
-        recording.summary.compare.ratings !== undefined) ?
+        recording.summary.compare.ratings !== undefined &&
+        recording.summary.compare.peakValues !== undefined &&
+        recording.summary.compare.peaks?.['5'] !== undefined) ?
         recording.summary : summarizeRecording(recording);
     setText(byId('recordingSummary'), summaryText(summary));
     setHTML(byId('recordingChecks'), compareTableHtml(summary));
@@ -613,10 +615,6 @@ function summaryText(summary) {
     const paired = summary.meanDelta != null ?
         ` · Δ(P−Z) ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W (abs ${summary.meanAbsDelta} W, n=${summary.pairedSamples})` : '';
     lines.push(`Avg pedals ${fmtNumber(summary.pedal?.power)} W · Avg Zwift ${fmtNumber(summary.zwift?.power)} W${paired}`);
-    const bestLine = (best) => [5, 60, 300, 1200]
-        .map(d => `${bestLabel(d)} ${best?.[String(d)] ?? '-'}`).join(' / ');
-    lines.push(`Best pedals: ${bestLine(summary.pedal?.best)}`);
-    lines.push(`Best Zwift: ${bestLine(summary.zwift?.best)}`);
     const extra = [];
     if (summary.distanceM != null) {
         extra.push(`Distance ${(summary.distanceM / 1000).toFixed(2)} km`);
@@ -665,9 +663,12 @@ function compareTableHtml(summary) {
     } else {
         rows.push(row('Drift (start → end)', '-', '', null));
     }
-    for (const d of [15, 60, 300, 1200]) {
-        rows.push(row(`Peak deviation ${bestLabel(d)}`, pctText(compare.peaks?.[String(d)]), '',
-            ratings.peaks?.[String(d)] ?? null));
+    for (const d of [5, 15, 60, 300, 1200]) {
+        const vals = compare.peakValues?.[String(d)] || {};
+        const bestHint = vals.pedal != null || vals.zwift != null ?
+            `Best: Pedals ${vals.pedal ?? '-'} W · Zwift ${vals.zwift ?? '-'} W` : '';
+        rows.push(row(`Peak deviation ${bestLabel(d)}`, pctText(compare.peaks?.[String(d)]),
+            bestHint, ratings.peaks?.[String(d)] ?? null));
     }
     if (compare.hardEfforts) {
         rows.push(row('Hard efforts (> 150 % avg)', `${pctText(compare.hardEfforts.pct)}`,
