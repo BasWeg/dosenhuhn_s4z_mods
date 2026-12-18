@@ -67,13 +67,17 @@
 
                 <hr/>
                 <div class="title">Recording</div>
-                <label title="Start recording automatically when an event starts (race timer running, not while waiting in the pen)">
-                    <key>Auto-start at event start:</key>
+                <label title="If enabled, the Start button arms the recorder instead of starting immediately. Recording then starts automatically at event start (eventSubgroupStart or when moving out of the pen) or in a free ride as soon as the distance starts moving.">
+                    <key>Arm mode (event start / movement):</key>
                     <input type="checkbox" name="autoStartEvent"/>
                 </label>
-                <label class="indent" title="Stop a recording that was auto-started when the event finishes or is left">
-                    <key>Stop at event end:</key>
+                <label class="indent" title="Stop a recording that was auto-started at an event when the event finishes or is left">
+                    <key>Stop armed recording at event end:</key>
                     <input type="checkbox" name="autoStopEvent" data-depends-on="autoStartEvent"/>
+                </label>
+                <label title="Seconds kept from before the start trigger (pre-roll), so the start values are included. 0 disables.">
+                    <key>Pre-roll before start:</key>
+                    <input type="number" min="0" max="30" step="1" name="preRollS"/> <small>(seconds)</small>
                 </label>
                 <label title="Auto-stop when no pedal power was received for this many minutes (0 disables)">
                     <key>Auto-stop without pedal power:</key>

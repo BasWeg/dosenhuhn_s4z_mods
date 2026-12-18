@@ -574,6 +574,7 @@ export class DualRecorder {
         this.autosaveMs = options.autosaveMs ?? 5000;
         this.noPowerTimeoutMs = options.noPowerTimeoutMs ?? NO_POWER_TIMEOUT_MS;
         this.maxDurationMs = options.maxDurationMs ?? FOUR_HOURS_MS;
+        this.preRollMs = options.preRollMs ?? 10000;
 
         this.meter = null;
         this.phase = 'ready';
@@ -610,6 +611,9 @@ export class DualRecorder {
         this.lastSpeedAt = null;
         this.distanceM = 0;
         this.distanceValid = false;
+        this.distanceBaseline = 0;
+        this.preRoll = [];
+        this.lastPreRollAt = 0;
 
         this.lastSampleSecond = 0;
         this.lastSavedAt = 0;
@@ -635,6 +639,12 @@ export class DualRecorder {
     setLimits({noPowerTimeoutMs, maxDurationMs} = {}) {
         if (noPowerTimeoutMs != null) this.noPowerTimeoutMs = noPowerTimeoutMs;
         if (maxDurationMs != null) this.maxDurationMs = maxDurationMs;
+    }
+
+    /** Pre-Roll-Puffer vor dem Aufnahmestart (0 = deaktiviert). */
+    setPreRoll(ms) {
+        this.preRollMs = Math.max(0, Number(ms) || 0);
+        if (!this.preRollMs) this.preRoll = [];
     }
 
     // ---- Geraeteverbindung -------------------------------------------------
@@ -697,6 +707,8 @@ export class DualRecorder {
         this.watts = null;
         this.left = null;
         this.lastReadingAt = null;
+        this.preRoll = [];
+        this.lastPreRollAt = 0;
         this.avg.clear();
         this.cadence.clear();
     }
@@ -768,22 +780,49 @@ export class DualRecorder {
         this.saveError = null;
         this.savedAt = null;
         this.lastSavedAt = now;
-        this.lastSampleSecond = 0;
         this.lastPedalPowerAt = null;
-        this.distanceM = 0;
-        this.distanceValid = false;
         this.history = [];
+
+        // Pre-Roll: die letzten Sekunden vor dem Trigger mit in die Aufnahme nehmen.
+        let preRollEntries = [];
+        if (this.preRollMs > 0) {
+            preRollEntries = this.preRoll.filter(e => now - e.at <= this.preRollMs + 500);
+            const maxEntries = Math.max(1, Math.round(this.preRollMs / 1000));
+            while (preRollEntries.length > maxEntries) preRollEntries.shift();
+        }
+        let baseline = this.distanceM;
+        if (preRollEntries.length) {
+            const firstWithDistance = preRollEntries.find(e => e.distanceRaw != null);
+            if (firstWithDistance) baseline = firstWithDistance.distanceRaw;
+        }
+        this.distanceBaseline = baseline;
+        const startedAt = preRollEntries.length ? now - preRollEntries.length * 1000 : now;
+        const preRollSamples = preRollEntries.map((entry, idx) => ({
+            t: idx + 1,
+            pedalPower: entry.pedalPower,
+            cadence: entry.cadence,
+            balanceLeft: entry.balanceLeft,
+            zwiftPower: entry.zwiftPower,
+            zwiftHeartRate: entry.zwiftHeartRate,
+            zwiftCadence: entry.zwiftCadence,
+            speed: entry.speed,
+            altitude: entry.altitude,
+            distance: entry.distanceRaw != null ?
+                Math.round((entry.distanceRaw - baseline) * 10) / 10 : null,
+        }));
+        this.preRoll = [];
+        this.lastSampleSecond = preRollSamples.length;
 
         this.recording = {
             version: 1,
             id: this.idFn(),
             name: name?.trim() || defaultName(now, this.meter?.info),
-            startedAt: now,
+            startedAt,
             endedAt: null,
             durationS: 0,
             meter: {...this.meter.info},
             zwift: this.zwift ? {...this.zwift} : null,
-            samples: [],
+            samples: preRollSamples,
             summary: null,
         };
         this.phase = 'recording';
@@ -869,6 +908,21 @@ export class DualRecorder {
     update(now = this.nowFn()) {
         this.nowMs = now;
 
+        if (this.phase === 'ready' && this.meter && this.preRollMs > 0) {
+            if (now - this.lastPreRollAt >= 1000) {
+                this.lastPreRollAt = now;
+                this.preRoll.push({
+                    at: now,
+                    ...this.buildLiveValues(now),
+                    distanceRaw: this.distanceValid ? this.distanceM : null,
+                });
+                const maxEntries = Math.max(1, Math.round(this.preRollMs / 1000));
+                while (this.preRoll.length > maxEntries) {
+                    this.preRoll.shift();
+                }
+            }
+        }
+
         if (this.meter) {
             this.history.push({at: now, pedal: this.power, zwift: this.zwiftPowerAvg});
             if (this.history.length > HISTORY_POINTS) {
@@ -898,10 +952,9 @@ export class DualRecorder {
         this.notify();
     }
 
-    addSample(second, now) {
+    buildLiveValues(now) {
         const fresh = (entry, maxAge) => entry && now - entry.at <= maxAge;
-        this.recording?.samples.push({
-            t: second,
+        return {
             pedalPower: fresh(this.watts, 3000) ? this.watts.value : null,
             cadence: this.lastReadingAt !== null && now - this.lastReadingAt < 5000 ?
                 this.cadence.value(now) : null,
@@ -911,7 +964,15 @@ export class DualRecorder {
             zwiftCadence: fresh(this.zwiftCadence, 5000) ? this.zwiftCadence.value : null,
             speed: fresh(this.speed, 5000) ? this.speed.value : null,
             altitude: fresh(this.altitude, 5000) ? this.altitude.value : null,
-            distance: this.distanceValid ? Math.round(this.distanceM * 10) / 10 : null,
+        };
+    }
+
+    addSample(second, now) {
+        this.recording?.samples.push({
+            t: second,
+            ...this.buildLiveValues(now),
+            distance: this.distanceValid ?
+                Math.round((this.distanceM - this.distanceBaseline) * 10) / 10 : null,
         });
     }
 
@@ -1009,7 +1070,8 @@ export class DualRecorder {
             delta: this.delta,
             heartRate: this.heartRate,
             zwiftCadence: this.zwiftCadenceLive,
-            distanceM: this.distanceValid ? Math.round(this.distanceM * 10) / 10 : null,
+            distanceM: this.distanceValid ?
+                Math.round((this.phase === 'ready' ? this.distanceM : this.distanceM - this.distanceBaseline) * 10) / 10 : null,
             history: this.history.slice(),
             sampleCount: this.sampleCount,
             recording: this.recording ? {

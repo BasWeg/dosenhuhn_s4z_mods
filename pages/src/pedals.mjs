@@ -24,6 +24,7 @@ ensureSettingsDefaults({
     autoStopEvent: true,
     stopOnNoPowerMin: 30,
     maxDurationMin: 240,
+    preRollS: 10,
     zwiftSource: 'self',
 });
 
@@ -83,6 +84,8 @@ function applyRecorderSettings(settings = currentSettings()) {
         noPowerTimeoutMs: minutesToMs(settings.stopOnNoPowerMin, 30),
         maxDurationMs: minutesToMs(settings.maxDurationMin, 240),
     });
+    const preRollS = Number(settings.preRollS);
+    recorder.setPreRoll(Number.isFinite(preRollS) && preRollS >= 0 ? preRollS * 1000 : 10000);
 }
 
 function applySettings() {
@@ -103,13 +106,38 @@ const eventWatcher = {
     started: false,
     autoRecordingId: null,
     info: null,
+    baselineDistance: null,
+    baselineEventDistance: null,
 };
+
+let lastSelfState = null;
+let armedBaseDistance = null;
+
+function eventStartMs(info) {
+    const raw = info?.eventSubgroupStart;
+    if (raw == null) return null;
+    if (typeof raw === 'number') return raw < 1e12 ? raw * 1000 : raw;
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function stateDistance(athleteData) {
+    const distance = athleteData?.state?.distance;
+    return Number.isFinite(distance) ? distance : null;
+}
+
+function hasDistanceMoved(athleteData, baseline) {
+    const distance = stateDistance(athleteData);
+    return distance != null && baseline != null && Math.abs(distance - baseline) > 2;
+}
 
 function resetEventWatcher() {
     eventWatcher.subgroupId = 0;
     eventWatcher.started = false;
     eventWatcher.info = null;
     eventWatcher.autoRecordingId = null;
+    eventWatcher.baselineDistance = null;
+    eventWatcher.baselineEventDistance = null;
 }
 
 function armRecording() {
@@ -119,42 +147,48 @@ function armRecording() {
         return;
     }
     armed = true;
+    armedBaseDistance = stateDistance(lastSelfState);
     if (eventWatcher.started && eventWatcher.subgroupId) {
-        startEventRecording();
+        startArmedRecording();
         return;
     }
-    setStatus('Armed - waiting for event start.');
+    setStatus(eventWatcher.subgroupId ?
+        'Armed - waiting for event start.' :
+        'Armed - waiting for movement / event start.');
     render();
 }
 
 function cancelArming(message) {
     if (!armed) return;
     armed = false;
+    armedBaseDistance = null;
     if (message) setStatus(message);
     render();
 }
 
-function startEventRecording() {
+function startArmedRecording() {
     const settings = currentSettings();
     armed = false;
+    armedBaseDistance = null;
     if (!settings.autoStartEvent) {
         render();
         return;
     }
     if (recorder.phase !== 'ready') {
-        setStatus('Event started - recorder is busy, auto-record skipped.');
+        setStatus('Start detected - recorder is busy, auto-record skipped.');
         render();
         return;
     }
     if (!recorder.meter || recorder.meter.link !== 'connected') {
-        setStatus('Event started - pedals not connected, auto-record cancelled.');
+        setStatus('Start detected - pedals not connected, auto-record cancelled.');
         render();
         return;
     }
-    const name = `Event ${eventWatcher.info?.name || eventWatcher.subgroupId}`;
+    const inEvent = !!eventWatcher.subgroupId && eventWatcher.started;
+    const name = inEvent ? `Event ${eventWatcher.info?.name || eventWatcher.subgroupId}` : undefined;
     if (recorder.start(name)) {
-        eventWatcher.autoRecordingId = recorder.recording?.id ?? null;
-        setStatus(`Auto-recording started: ${name}`);
+        if (inEvent) eventWatcher.autoRecordingId = recorder.recording?.id ?? null;
+        setStatus(name ? `Auto-recording started: ${name}` : 'Recording started (movement detected).');
         void requestWakeLock();
     }
     render();
@@ -178,10 +212,12 @@ function endEventRecording(reason) {
 }
 
 /**
- * Event-Erkennung wie in Sauce (stats.mjs triggerEventStart/End):
- * Start sobald die Event-Subgroup aktiv ist und die Spielzeit laeuft
- * (im Aufwaerm-Pen ist state.time 0), Ende bei verbleibender Event-Zeit/
- * -Distanz <= 0 oder wenn die Event-Subgroup verlassen wird.
+ * Event-Erkennung: Start, sobald der geplante Startzeitpunkt
+ * (eventSubgroupStart) erreicht ist ODER sich die Distanz aus dem Pen
+ * heraus bewegt (eventDistance/state.distance). state.time wird dafuer
+ * nicht mehr verwendet (das ist die Session-Zeit und laeuft schon im Pen).
+ * Ende bei verbleibender Event-Zeit/-Distanz <= 0 oder wenn die
+ * Event-Subgroup verlassen wird.
  */
 function handleEventState(athleteData) {
     const state = athleteData?.state;
@@ -202,22 +238,54 @@ function handleEventState(athleteData) {
         eventWatcher.started = false;
         eventWatcher.autoRecordingId = null;
         eventWatcher.info = null;
+        eventWatcher.baselineDistance = stateDistance(athleteData);
+        eventWatcher.baselineEventDistance = Number.isFinite(state.eventDistance) ?
+            state.eventDistance : null;
         common.rpc.getEventSubgroup(sgId).then(sg => {
             if (eventWatcher.subgroupId === sgId) eventWatcher.info = sg;
         }).catch(() => undefined);
     }
+    if (eventWatcher.baselineDistance == null) {
+        eventWatcher.baselineDistance = stateDistance(athleteData);
+    }
+    if (eventWatcher.baselineEventDistance == null && Number.isFinite(state.eventDistance)) {
+        eventWatcher.baselineEventDistance = state.eventDistance;
+    }
     if (!eventWatcher.started) {
-        if (state.time > 0) {
+        const startMs = eventStartMs(eventWatcher.info);
+        const reachedStart = startMs != null && Date.now() >= startMs;
+        const eventDistanceMoved = Number.isFinite(state.eventDistance) &&
+            eventWatcher.baselineEventDistance != null &&
+            Math.abs(state.eventDistance - eventWatcher.baselineEventDistance) > 2;
+        const moved = hasDistanceMoved(athleteData, eventWatcher.baselineDistance);
+        if (reachedStart || eventDistanceMoved || moved) {
             eventWatcher.started = true;
-            if (armed) startEventRecording();
+            if (armed) startArmedRecording();
         }
+    }
+    if (eventWatcher.started) {
+        const remaining = athleteData.remaining;
+        const remainingIsEvent = athleteData.remainingType ? athleteData.remainingType === 'event' : true;
+        if (remaining != null && remainingIsEvent && remaining <= 0) {
+            endEventRecording('event finished');
+            eventWatcher.started = false;
+        }
+    }
+}
+
+function handleArmedMovement(athleteData) {
+    if (!armed) return;
+    const state = athleteData?.state;
+    if (!state) return;
+    if (state.eventSubgroupId) return;  // Event-Pfad uebernimmt handleEventState
+    const distance = stateDistance(athleteData);
+    if (distance == null) return;
+    if (armedBaseDistance == null) {
+        armedBaseDistance = distance;
         return;
     }
-    const remaining = athleteData.remaining;
-    const remainingIsEvent = athleteData.remainingType ? athleteData.remainingType === 'event' : true;
-    if (remaining != null && remainingIsEvent && remaining <= 0) {
-        endEventRecording('event finished');
-        eventWatcher.started = false;
+    if (Math.abs(distance - armedBaseDistance) > 2) {
+        startArmedRecording();
     }
 }
 
@@ -724,7 +792,7 @@ function render(snap = recorder.snapshot()) {
 
     const recording = snap.phase === 'recording';
     const autoEvent = !!currentSettings().autoStartEvent;
-    setText(byId('startBtn'), autoEvent ? 'Arm for event start' : 'Start recording');
+    setText(byId('startBtn'), autoEvent ? 'Arm recording' : 'Start recording');
     byId('startBtn').style.display = recording || armed ? 'none' : '';
     byId('stopBtn').style.display = recording ? '' : 'none';
     byId('cancelArmBtn').style.display = armed ? '' : 'none';
@@ -735,7 +803,7 @@ function render(snap = recorder.snapshot()) {
         const saveText = snap.saving ? 'saving...' : snap.saveError ? `save error: ${snap.saveError}` : snap.saved ? 'saved' : 'not saved yet';
         recState = `Recording · ${snap.sampleCount} samples · ${saveText}`;
     } else if (armed) {
-        recState = 'Armed · waiting for event start';
+        recState = 'Armed · waiting for start';
     } else if (snap.phase === 'ended' && snap.ended) {
         recState = `${snap.ended.name} ${STOP_TEXT[snap.ended.by] || 'stopped'}`;
     } else {
@@ -931,7 +999,7 @@ export async function main() {
     initSettingsReactions(doc, changed => {
         if (changed.has('fontScale') || changed.has('chartFontPx') || changed.has('showLiveChart') ||
             changed.has('liveAvgS') || changed.has('stopOnNoPowerMin') ||
-            changed.has('maxDurationMin')) {
+            changed.has('maxDurationMin') || changed.has('preRollS')) {
             applySettings();
             if (changed.has('chartFontPx')) {
                 renderLiveChart(recorder.snapshot(), true);
@@ -948,7 +1016,9 @@ export async function main() {
     applySettings();
 
     common.subscribe('athlete/self', athleteData => {
+        lastSelfState = athleteData;
         handleEventState(athleteData);
+        handleArmedMovement(athleteData);
         feedZwift('self', athleteData);
     });
     common.subscribe('athlete/watching', athleteData => {
