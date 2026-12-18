@@ -66,6 +66,15 @@
                 text-overflow: ellipsis;
                 min-height: 1.1em;
             }
+            #deviceDebug {
+                font-size: 0.64em;
+                opacity: 0.72;
+                line-height: 1.3;
+                word-break: break-word;
+            }
+            #deviceDebug:empty {
+                display: none;
+            }
             .std.button {
                 padding: 0.32em 0.8em;
                 border-radius: 0.35em;
@@ -360,6 +369,7 @@
                     <div class="grow">
                         <div id="deviceStatus">No pedals connected</div>
                         <div id="deviceMeta"></div>
+                        <div id="deviceDebug"></div>
                     </div>
                     <div class="std button primary" id="connectBtn" data-action="connect">Connect</div>
                     <div class="std button" id="reconnectBtn" data-action="reconnect" style="display:none">Reconnect</div>

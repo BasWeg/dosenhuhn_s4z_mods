@@ -637,6 +637,9 @@ function render(snap = recorder.snapshot()) {
     }
     setText(byId('deviceStatus'), deviceText);
     setText(byId('deviceMeta'), metaText);
+    const debugText = meter && meter.info && meter.info.crankLengthMm == null &&
+        meter.info.crankLengthDebug ? `Crank read: ${meter.info.crankLengthDebug}` : '';
+    setText(byId('deviceDebug'), debugText);
 
     const showBrowserHint = !btAvailable;
     byId('browserHint').style.display = showBrowserHint ? '' : 'none';

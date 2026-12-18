@@ -92,17 +92,27 @@ class WebBleCharacteristicAdapter {
     async write(data) {
         const c = this.characteristic;
         const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-        try {
-            if (c.properties?.write || !c.writeValueWithoutResponse) {
-                if (c.writeValueWithResponse) await c.writeValueWithResponse(buffer);
-                else await c.writeValue(buffer);
-            } else {
-                await c.writeValueWithoutResponse(buffer);
-            }
-        } catch (error) {
-            if (error instanceof Error) throw error;
-            throw new BleError('failed', 'Schreiben fehlgeschlagen');
+        const methods = [];
+        if (c.properties?.write && c.writeValueWithResponse) {
+            methods.push(() => c.writeValueWithResponse(buffer));
         }
+        if (c.properties?.writeWithoutResponse && c.writeValueWithoutResponse) {
+            methods.push(() => c.writeValueWithoutResponse(buffer));
+        }
+        if (c.writeValueWithResponse) methods.push(() => c.writeValueWithResponse(buffer));
+        if (c.writeValueWithoutResponse) methods.push(() => c.writeValueWithoutResponse(buffer));
+        if (c.writeValue) methods.push(() => c.writeValue(buffer));
+        let lastError = null;
+        for (const fn of methods) {
+            try {
+                await fn();
+                return;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        if (lastError instanceof Error) throw lastError;
+        throw new BleError('failed', 'Schreiben fehlgeschlagen');
     }
 
     async subscribe(onValue) {
@@ -349,15 +359,20 @@ async function readCrankLengthGatt(connection) {
     try {
         const characteristic = await withTimeout(
             connection.getCharacteristic(CPS_SERVICE, CRANK_LENGTH), READ_TIMEOUT, null);
-        if (!characteristic) return null;
+        if (!characteristic) return {mm: null, debug: 'gatt 2A5B: characteristic missing'};
         const value = await withTimeout(characteristic.read(), READ_TIMEOUT, null);
-        return parseCrankLength(value);
-    } catch {
-        return null;
+        if (!value || value.byteLength < 2) return {mm: null, debug: 'gatt 2A5B: no data'};
+        const rawHex = Array.from(
+            new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+            b => b.toString(16).padStart(2, '0')).join(' ');
+        const mm = parseCrankLength(value);
+        return {mm, debug: `gatt 2A5B: ${rawHex}${mm == null ? ' (invalid)' : ''}`};
+    } catch (e) {
+        return {mm: null, debug: `gatt 2A5B: ${e?.message || e}`};
     }
 }
 
-// Liest die Kurbellaenge aus einer Assioma-Konsolenantwort (`getparam`).
+// Liest die Kurbellaenge aus einer Assioma-Konsolenantwort (`getparam`/`info`).
 export function parseConsoleCrankLength(text) {
     if (!text) return null;
     const patterns = [
@@ -373,62 +388,101 @@ export function parseConsoleCrankLength(text) {
     return null;
 }
 
-async function readAssiomaCrankLengthConsole(connection, timeoutMs = 1400) {
+async function readAssiomaCrankLengthConsole(connection, timeoutMs = 1500) {
     let unsubscribe = null;
+    const debugParts = [];
     try {
         const tx = await withTimeout(
             connection.getCharacteristic(NUS_SERVICE, NUS_TX), 800, null);
         const rx = await withTimeout(
             connection.getCharacteristic(NUS_SERVICE, NUS_RX), 800, null);
-        if (!tx || !rx) return null;
+        if (!tx || !rx) return {mm: null, debug: 'console: NUS not available'};
         const decoder = new TextDecoder('utf-8');
         let text = '';
-        let done;
-        const complete = new Promise(resolve => {
-            done = resolve;
-        });
+        let waiter = null;
+        let armed = false;
+        const checkDone = () => {
+            if (!armed || !waiter) return;
+            const clean = text.replace(/\r/g, '');
+            if (/[:=]/.test(clean) && /(?:^|\n)\s*>\s*$/.test(clean)) {
+                const finish = waiter;
+                waiter = null;
+                finish();
+            }
+        };
         unsubscribe = await rx.subscribe(value => {
             if (!value.byteLength) return;
             text += decoder.decode(
                 new Uint8Array(value.buffer, value.byteOffset, value.byteLength), {stream: true});
-            if (/\n\r?\n>\s*$/.test(text.replace(/\r/g, ''))) done();
+            checkDone();
         });
+        const send = async (command, ms) => {
+            const start = text.length;
+            armed = false;
+            await tx.write(new TextEncoder().encode(`${command}\n`));
+            armed = true;
+            await new Promise(resolve => {
+                let settled = false;
+                let timer = null;
+                const finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    if (timer !== null) clearTimeout(timer);
+                    if (waiter === finish) waiter = null;
+                    resolve();
+                };
+                waiter = finish;
+                timer = setTimeout(finish, ms);
+                checkDone();
+            });
+            return text.slice(start);
+        };
+        let segment = '';
         try {
-            await tx.write(new TextEncoder().encode('getparam\n'));
-            await Promise.race([complete, new Promise(resolve => setTimeout(resolve, timeoutMs))]);
-        } finally {
-            const unsub = unsubscribe;
-            unsubscribe = null;
-            await unsub?.().catch(() => undefined);
+            segment = await send('getparam', timeoutMs);
+        } catch (e) {
+            debugParts.push(`console write: ${e?.message || e}`);
         }
-        return parseConsoleCrankLength(text);
-    } catch {
-        if (unsubscribe) {
-            await unsubscribe().catch(() => undefined);
+        const compact = str => str.replace(/\s+/g, ' ').trim();
+        debugParts.push(`console getparam: ${compact(segment).slice(0, 240)}`);
+        let mm = parseConsoleCrankLength(segment);
+        if (mm == null) {
+            try {
+                const infoSeg = await send('info', Math.min(1000, timeoutMs));
+                debugParts.push(`console info: ${compact(infoSeg).slice(0, 160)}`);
+                mm = parseConsoleCrankLength(infoSeg) ?? parseConsoleCrankLength(`${segment}\n${infoSeg}`);
+            } catch (e) {
+                debugParts.push(`console info write: ${e?.message || e}`);
+            }
         }
-        return null;
+        return {mm, debug: debugParts.join(' | ')};
+    } catch (e) {
+        debugParts.push(`console: ${e?.message || e}`);
+        return {mm: null, debug: debugParts.join(' | ')};
+    } finally {
+        if (unsubscribe) await unsubscribe().catch(() => undefined);
     }
 }
 
 export async function describeDevice(connection) {
     const crankPromise = (async () => {
-        const fromGatt = await readCrankLengthGatt(connection);
-        return fromGatt !== null ? fromGatt : readAssiomaCrankLengthConsole(connection);
+        const gatt = await readCrankLengthGatt(connection);
+        if (gatt.mm != null) return gatt;
+        const fromConsole = await readAssiomaCrankLengthConsole(connection);
+        return {mm: fromConsole.mm, debug: `${gatt.debug} | ${fromConsole.debug}`};
     })();
-    const [info, battery, crankLengthMm] = await Promise.all([
+    const [info, battery, crank] = await Promise.all([
         readDeviceInfo(connection),
         readBatteryLevel(connection),
         crankPromise,
     ]);
     const result = {name: connection.device.name, ...info, battery};
-    if (crankLengthMm != null) result.crankLengthMm = crankLengthMm;
+    if (crank.mm != null) result.crankLengthMm = crank.mm;
+    if (crank.mm == null && crank.debug) result.crankLengthDebug = crank.debug.slice(0, 400);
+    console.debug('Crank length read:', crank);
     return result;
 }
 
-/**
- * Verbindet einen Leistungsmesser (CPS) inkl. Reconnect-Unterstuetzung.
- * @returns {Promise<object>} Verbindung mit device/info/link/close/reconnect
- */
 export async function connectPowerMeter(central, device, handlers = {}) {
     let unsubscribers = [];
     let linkState = 'connected';
