@@ -250,16 +250,53 @@
             table.checks tr:first-child td {
                 border-top: 0;
             }
-            table.checks td:last-child {
+            table.checks td.value {
                 text-align: right;
                 font-weight: 600;
                 white-space: nowrap;
                 font-variant-numeric: tabular-nums;
                 padding-left: 0.6em;
             }
+            table.checks td.status-cell {
+                width: 1%;
+                text-align: right;
+                white-space: nowrap;
+                padding-left: 0.45em;
+            }
             table.checks .desc {
                 font-size: 0.85em;
                 opacity: 0.75;
+            }
+            .rating {
+                display: inline-block;
+                padding: 0.06em 0.4em;
+                border-radius: 0.3em;
+                font-size: 0.82em;
+                font-weight: 700;
+                letter-spacing: 0.02em;
+                line-height: 1.25;
+            }
+            .rating.ok {
+                color: #9be28f;
+                background: rgba(90, 200, 90, 0.16);
+            }
+            .rating.warn {
+                color: #ffd166;
+                background: rgba(255, 180, 0, 0.16);
+            }
+            .rating.bad {
+                color: #ff8a80;
+                background: rgba(255, 70, 70, 0.2);
+            }
+            .rating.neutral {
+                color: inherit;
+                opacity: 0.4;
+            }
+            .checks-legend {
+                font-size: 0.68em;
+                opacity: 0.7;
+                margin-top: 0.35em;
+                line-height: 1.35;
             }
             hr {
                 border: 0;

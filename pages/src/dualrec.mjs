@@ -218,6 +218,29 @@ function bestAverageValue(values, mask, seconds) {
  * Gesamtabweichung, Drift, Peak-Abweichungen, harte Efforts,
  * Zwift-Leistung ohne Treten, Kadenzabweichung.
  */
+function rateAbsPct(value) {
+    if (value == null || !Number.isFinite(value)) return null;
+    const a = Math.abs(value);
+    return a <= 2 ? 'ok' : a <= 5 ? 'warn' : 'bad';
+}
+
+function rateDrift(early, late) {
+    if (early == null || late == null) return null;
+    const a = Math.abs(late - early);
+    return a <= 1.5 ? 'ok' : a <= 3 ? 'warn' : 'bad';
+}
+
+function rateRpm(value) {
+    if (value == null || !Number.isFinite(value)) return null;
+    const a = Math.abs(value);
+    return a <= 2 ? 'ok' : a <= 5 ? 'warn' : 'bad';
+}
+
+function rateNoPedalling(seconds) {
+    if (seconds == null) return null;
+    return seconds === 0 ? 'ok' : seconds <= 4 ? 'warn' : 'bad';
+}
+
 function comparePedalsToZwift(samples) {
     const length = samples.length;
     const pedal = samples.map(s => s.pedalPower);
@@ -283,16 +306,34 @@ function comparePedalsToZwift(samples) {
     }
     const cadenceMedian = medianOrNull(cadenceDiffs);
 
+    const gapRatingValue = gapPct === null ? null : round1(gapPct);
+    const earlyValue = earlyPct === null ? null : round1(earlyPct);
+    const lateValue = latePct === null ? null : round1(latePct);
+    const cadenceGap = cadenceMedian === null ? null : round1(cadenceMedian);
+    const cadenceMean = cadenceDiffs.length ? round1(cadenceDeltaSum / cadenceDiffs.length) : null;
+    const peakRatings = {};
+    for (const [key, value] of Object.entries(peaks)) {
+        peakRatings[key] = rateAbsPct(value);
+    }
     return {
-        gapPct: gapPct === null ? null : round1(gapPct),
-        driftEarlyPct: earlyPct === null ? null : round1(earlyPct),
-        driftLatePct: latePct === null ? null : round1(latePct),
+        gapPct: gapRatingValue,
+        driftEarlyPct: earlyValue,
+        driftLatePct: lateValue,
         peaks,
         hardEfforts,
         noPedallingSeconds,
-        cadenceGapRpm: cadenceMedian === null ? null : round1(cadenceMedian),
-        cadenceMeanDeltaRpm: cadenceDiffs.length ? round1(cadenceDeltaSum / cadenceDiffs.length) : null,
+        cadenceGapRpm: cadenceGap,
+        cadenceMeanDeltaRpm: cadenceMean,
         cadencePairs: cadenceDiffs.length,
+        ratings: {
+            gap: rateAbsPct(gapRatingValue),
+            drift: rateDrift(earlyValue, lateValue),
+            peaks: peakRatings,
+            hardEfforts: hardEfforts ? rateAbsPct(hardEfforts.pct) : null,
+            noPedalling: rateNoPedalling(noPedallingSeconds),
+            cadenceMedian: cadenceDiffs.length >= 60 ? rateRpm(cadenceGap) : null,
+            cadenceMean: cadenceDiffs.length >= 60 ? rateRpm(cadenceMean) : null,
+        },
     };
 }
 

@@ -413,7 +413,8 @@ function showRecordingChart(recording) {
         recordingChart = echarts.init(byId('recordingChart'), 'sauce', {renderer: 'svg'});
     }
     const summary = (recording.summary && recording.summary.compare &&
-        recording.summary.compare.cadenceMeanDeltaRpm !== undefined) ?
+        recording.summary.compare.cadenceMeanDeltaRpm !== undefined &&
+        recording.summary.compare.ratings !== undefined) ?
         recording.summary : summarizeRecording(recording);
     setText(byId('recordingSummary'), summaryText(summary));
     setHTML(byId('recordingChecks'), compareTableHtml(summary));
@@ -639,41 +640,57 @@ function summaryText(summary) {
     return lines.join('\n');
 }
 
+const RATING_TEXT = {ok: 'OK', warn: 'WARN', bad: 'HIGH'};
+
+function ratingBadge(rating) {
+    if (!rating) return '<span class="rating neutral">–</span>';
+    return `<span class="rating ${rating}">${RATING_TEXT[rating] || rating}</span>`;
+}
+
 function compareTableHtml(summary) {
     const compare = summary?.compare;
     if (!compare) return '';
+    const ratings = compare.ratings || {};
     const rows = [];
-    const row = (label, value, hint = '') =>
-        `<tr><td>${label}${hint ? `<div class="desc">${hint}</div>` : ''}</td><td>${value}</td></tr>`;
+    const row = (label, value, hint = '', rating = null) =>
+        `<tr><td>${label}${hint ? `<div class="desc">${hint}</div>` : ''}</td>` +
+        `<td class="value">${value}</td>` +
+        `<td class="status-cell">${ratingBadge(rating)}</td></tr>`;
     const deltaHint = summary.meanDelta != null ?
         `Δ ${summary.meanDelta > 0 ? '+' : ''}${summary.meanDelta} W · abs ${summary.meanAbsDelta} W · n=${summary.pairedSamples}` : '';
-    rows.push(row('Deviation (median, 5 s bins)', pctText(compare.gapPct), deltaHint));
+    rows.push(row('Deviation (median, 5 s bins)', pctText(compare.gapPct), deltaHint, ratings.gap));
     if (compare.driftEarlyPct != null && compare.driftLatePct != null) {
         rows.push(row('Drift (start → end)',
-            `${pctText(compare.driftEarlyPct)} → ${pctText(compare.driftLatePct)}`));
+            `${pctText(compare.driftEarlyPct)} → ${pctText(compare.driftLatePct)}`, '', ratings.drift));
+    } else {
+        rows.push(row('Drift (start → end)', '-', '', null));
     }
     for (const d of [15, 60, 300, 1200]) {
-        rows.push(row(`Peak deviation ${bestLabel(d)}`, pctText(compare.peaks?.[String(d)])));
+        rows.push(row(`Peak deviation ${bestLabel(d)}`, pctText(compare.peaks?.[String(d)]), '',
+            ratings.peaks?.[String(d)] ?? null));
     }
     if (compare.hardEfforts) {
         rows.push(row('Hard efforts (> 150 % avg)', `${pctText(compare.hardEfforts.pct)}`,
-            `${compare.hardEfforts.seconds} s`));
+            `${compare.hardEfforts.seconds} s`, ratings.hardEfforts));
     } else {
-        rows.push(row('Hard efforts (> 150 % avg)', '-', 'less than 30 s'));
+        rows.push(row('Hard efforts (> 150 % avg)', '-', 'less than 30 s', null));
     }
-    rows.push(row('Zwift power without pedalling', `${compare.noPedallingSeconds} s`));
+    rows.push(row('Zwift power without pedalling', `${compare.noPedallingSeconds} s`, '',
+        ratings.noPedalling));
     if (compare.cadenceGapRpm != null && compare.cadencePairs >= 60) {
         rows.push(row('Cadence median Δ', `${compare.cadenceGapRpm} rpm`,
-            `n=${compare.cadencePairs}`));
+            `n=${compare.cadencePairs}`, ratings.cadenceMedian));
         const meanDelta = compare.cadenceMeanDeltaRpm;
         rows.push(row('Cadence mean Δ (signed)',
             meanDelta == null ? '-' : `${meanDelta > 0 ? '+' : ''}${meanDelta.toFixed(1)} rpm`,
-            'pedals − Zwift'));
+            'pedals − Zwift', ratings.cadenceMean));
     } else {
-        rows.push(row('Cadence median Δ', '-', `n=${compare.cadencePairs}`));
-        rows.push(row('Cadence mean Δ (signed)', '-', 'pedals − Zwift'));
+        rows.push(row('Cadence median Δ', '-', `n=${compare.cadencePairs}`, null));
+        rows.push(row('Cadence mean Δ (signed)', '-', 'pedals − Zwift', null));
     }
-    return `<table class="checks">${rows.join('')}</table>`;
+    return `<table class="checks">${rows.join('')}</table>` +
+        '<div class="checks-legend">Rating: OK / WARN / HIGH – deviation ≤ 2 / ≤ 5 / &gt; 5 %, ' +
+        'drift ≤ 1.5 / ≤ 3 %, cadence ≤ 2 / ≤ 5 rpm, no pedalling 0 / ≤ 4 s</div>';
 }
 
 function render(snap = recorder.snapshot()) {
