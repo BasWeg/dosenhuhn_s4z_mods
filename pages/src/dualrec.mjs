@@ -112,23 +112,17 @@ function averageNumbers(values) {
     return count ? Math.round(sum / count) : null;
 }
 
-/** Best average power for the given durations (in seconds). */
+/**
+ * Best average power for the given durations (seconds). Missing samples
+ * (dropouts) are excluded: a window needs at least 90 % valid samples and
+ * divides by the number of valid samples, so gaps do not count as 0 W.
+ */
 function bestEfforts(values, durations = [5, 60, 300, 1200]) {
     const out = {};
-    const anyPower = values.some(v => v !== null && Number.isFinite(v));
+    const mask = values.map(v => v !== null && Number.isFinite(v));
     for (const duration of durations) {
-        if (values.length < duration || !anyPower) {
-            out[String(duration)] = null;
-            continue;
-        }
-        let window = 0;
-        for (let i = 0; i < duration; i++) window += values[i] ?? 0;
-        let best = window;
-        for (let i = duration; i < values.length; i++) {
-            window += (values[i] ?? 0) - (values[i - duration] ?? 0);
-            if (window > best) best = window;
-        }
-        out[String(duration)] = Math.round(best / duration);
+        const best = bestAverageValue(values, mask, duration);
+        out[String(duration)] = best === null ? null : Math.round(best);
     }
     return out;
 }
