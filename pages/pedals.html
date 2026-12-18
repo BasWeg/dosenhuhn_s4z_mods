@@ -101,39 +101,82 @@
                 background: rgba(35, 150, 70, 0.75);
                 border-color: rgba(130, 230, 160, 0.6);
             }
-            .live-grid {
-                display: grid;
-                grid-template-columns: repeat(3, 1fr);
-                gap: 0.4em;
+            .live-table {
+                width: 100%;
+                border-collapse: collapse;
             }
-            .cell {
-                background: rgba(255, 255, 255, 0.08);
-                border-radius: 0.4em;
-                padding: 0.35em 0.3em;
-                text-align: center;
-                min-width: 0;
-            }
-            .cell .label {
-                font-size: 0.7em;
+            .live-table th {
+                font-size: 0.72em;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
                 opacity: 0.85;
                 font-variant: all-small-caps;
+                padding: 0.05em 0.3em 0.25em;
+                text-align: center;
             }
-            .cell .value {
-                font-size: 1.45em;
-                font-weight: 600;
-                line-height: 1.2;
+            .live-table th:first-child {
+                text-align: left;
+            }
+            .live-table td {
+                padding: 0.26em 0.3em;
+                text-align: center;
+                border-top: 1px solid rgba(255, 255, 255, 0.12);
                 white-space: nowrap;
             }
-            .cell .value small {
+            .live-table td.metric {
+                text-align: left;
+                font-size: 0.78em;
+                opacity: 0.88;
+            }
+            .live-table td.val {
+                font-size: 1.35em;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+            }
+            .live-table tr.power3 td.val {
+                font-size: 1.6em;
+            }
+            .live-table tr.avg td.val {
+                font-size: 1.35em;
+            }
+            .live-table tr.cadence td.val {
+                font-size: 1.15em;
+            }
+            .live-table tr.hr td.val {
+                font-size: 1.15em;
+            }
+            .live-table td.val small {
                 font-size: 0.55em;
                 font-weight: 400;
                 opacity: 0.85;
                 margin-left: 0.15em;
             }
-            .cell.main .value {
-                font-size: 1.75em;
+            .live-table td.delta {
+                font-size: 1.05em;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
+            }
+            .live-table tr.power3 td.delta {
+                font-size: 1.2em;
+            }
+            .live-table td.dim,
+            .live-table .dim {
+                opacity: 0.45;
+            }
+            .live-footer {
+                display: flex;
+                justify-content: space-between;
+                gap: 0.5em;
+                font-size: 0.78em;
+                opacity: 0.92;
+                margin-top: 0.4em;
+                padding-top: 0.35em;
+                border-top: 1px solid rgba(255, 255, 255, 0.12);
+            }
+            .live-footer b {
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
             }
             .balance-bar {
                 display: flex;
@@ -391,42 +434,42 @@
                 <div id="liveChart" class="chart"></div>
             </div>
 
-            <div class="live-grid">
-                <div class="cell main">
-                    <div class="label">Pedals (3s)</div>
-                    <div class="value" id="pedalPower">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Zwift (3s)</div>
-                    <div class="value" id="zwiftPower">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Delta</div>
-                    <div class="value" id="powerDelta">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Cadence</div>
-                    <div class="value" id="pedalCadence">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Avg pedals</div>
-                    <div class="value" id="pedalAvg">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Avg Zwift</div>
-                    <div class="value" id="zwiftAvg">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">HR (Zwift)</div>
-                    <div class="value" id="zwiftHr">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Distance</div>
-                    <div class="value" id="liveDistance">-</div>
-                </div>
-                <div class="cell">
-                    <div class="label">Elapsed</div>
-                    <div class="value" id="recElapsed">0:00</div>
+            <div class="panel">
+                <table class="live-table">
+                    <thead>
+                        <tr><th></th><th>Pedals</th><th>Zwift</th><th>Δ</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr class="power3">
+                            <td class="metric">Power 3 s</td>
+                            <td class="val" id="pedalPower">-</td>
+                            <td class="val" id="zwiftPower">-</td>
+                            <td class="delta" id="powerDelta">-</td>
+                        </tr>
+                        <tr class="avg">
+                            <td class="metric">Power Avg</td>
+                            <td class="val" id="pedalAvg">-</td>
+                            <td class="val" id="zwiftAvg">-</td>
+                            <td class="delta" id="avgDelta">-</td>
+                        </tr>
+                        <tr class="cadence">
+                            <td class="metric">Cadence</td>
+                            <td class="val" id="pedalCadence">-</td>
+                            <td class="val" id="zwiftCadence">-</td>
+                            <td class="delta" id="cadenceDelta">-</td>
+                        </tr>
+                        <tr class="hr">
+                            <td class="metric">HR</td>
+                            <td class="val dim">–</td>
+                            <td class="val" id="zwiftHr">-</td>
+                            <td class="delta dim">–</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="live-footer">
+                    <span>Distance <b id="liveDistance">-</b></span>
+                    <span>Elapsed <b id="recElapsed">0:00</b></span>
+                    <span>Samples <b id="sampleCount">0</b></span>
                 </div>
             </div>
 

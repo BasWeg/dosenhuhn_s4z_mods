@@ -685,16 +685,25 @@ function render(snap = recorder.snapshot()) {
     byId('forgetBtn').style.display = meter ? '' : 'none';
     byId('forgetBtn').classList.toggle('disabled', snap.phase === 'recording');
 
-    // Live-Werte
+    // Live-Werte (Vergleichstabelle Pedals | Zwift | Delta)
     setHTML(byId('pedalPower'), fmtPower(snap.power));
     setHTML(byId('zwiftPower'), fmtPower(snap.zwiftPower));
     setHTML(byId('powerDelta'), fmtSigned(snap.delta));
-    setHTML(byId('pedalCadence'), snap.rpm == null ? '-' : `${Math.round(snap.rpm)}<small>rpm</small>`);
     setHTML(byId('pedalAvg'), fmtPower(snap.average));
     setHTML(byId('zwiftAvg'), fmtPower(snap.zwiftAverage));
+    const avgDelta = snap.average != null && snap.zwiftAverage != null ?
+        snap.average - snap.zwiftAverage : null;
+    setHTML(byId('avgDelta'), fmtSigned(avgDelta));
+    setHTML(byId('pedalCadence'), snap.rpm == null ? '-' : `${Math.round(snap.rpm)}<small>rpm</small>`);
+    setHTML(byId('zwiftCadence'), snap.zwiftCadence == null ? '-' : `${Math.round(snap.zwiftCadence)}<small>rpm</small>`);
+    const cadenceDelta = snap.rpm != null && snap.zwiftCadence != null ?
+        Math.round(snap.rpm - snap.zwiftCadence) : null;
+    setHTML(byId('cadenceDelta'), cadenceDelta == null ? '-' :
+        `${cadenceDelta > 0 ? '+' : ''}${cadenceDelta}<small>rpm</small>`);
     setHTML(byId('zwiftHr'), snap.heartRate == null ? '-' : `${Math.round(snap.heartRate)}<small>bpm</small>`);
     setHTML(byId('liveDistance'), snap.distanceM == null ? '-' : `${(snap.distanceM / 1000).toFixed(2)}<small>km</small>`);
     setText(byId('recElapsed'), fmtClock(snap.elapsedS));
+    setText(byId('sampleCount'), String(snap.sampleCount));
 
     // Balance
     const left = snap.balance;
