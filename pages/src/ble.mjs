@@ -376,14 +376,18 @@ async function readCrankLengthGatt(connection) {
 export function parseConsoleCrankLength(text) {
     if (!text) return null;
     const patterns = [
-        /crank[^\n:=]*[:=]\s*([0-9]+(?:[.,][0-9]+)?)/i,
-        /^\s*cl\s*[:=]\s*([0-9]+(?:[.,][0-9]+)?)/im,
+        // Assioma getparam: `crank_len;1725;U16;0x00;1000;2000;1725;` (0.1 mm)
+        /(?:^|[\n;])\s*crank[^;\n:=]*[;:=]\s*([0-9]+(?:[.,][0-9]+)?)/im,
+        /(?:^|[\n;])\s*cl\s*[;:=]\s*([0-9]+(?:[.,][0-9]+)?)/im,
     ];
     for (const pattern of patterns) {
         const match = pattern.exec(text);
         if (!match) continue;
-        const mm = Number(match[1].replace(',', '.'));
-        if (Number.isFinite(mm) && mm >= 50 && mm <= 300) return mm;
+        let value = Number(match[1].replace(',', '.'));
+        if (!Number.isFinite(value)) continue;
+        // Assioma liefert crank_len in 0.1 mm (1725 -> 172.5 mm)
+        if (value > 500) value /= 10;
+        if (value >= 50 && value <= 300) return Math.round(value * 10) / 10;
     }
     return null;
 }
@@ -404,7 +408,7 @@ async function readAssiomaCrankLengthConsole(connection, timeoutMs = 1500) {
         const checkDone = () => {
             if (!armed || !waiter) return;
             const clean = text.replace(/\r/g, '');
-            if (/[:=]/.test(clean) && /(?:^|\n)\s*>\s*$/.test(clean)) {
+            if (/[;:=]/.test(clean) && /(?:^|\n)\s*>\s*$/.test(clean)) {
                 const finish = waiter;
                 waiter = null;
                 finish();
