@@ -355,8 +355,29 @@ export function summarizeRecording(recording) {
     };
 }
 
+function cleanMeta(value) {
+    return String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
 export function recordingToCsv(recording) {
+    const meta = [];
+    const name = cleanMeta(recording.name);
+    if (name) meta.push(`# recording: ${name}`);
+    if (recording.startedAt) meta.push(`# started: ${new Date(recording.startedAt).toISOString()}`);
+    if (recording.durationS != null) meta.push(`# duration_s: ${recording.durationS}`);
+    const meter = recording.meter || {};
+    const meterParts = [];
+    const label = [meter.maker, meter.model].filter(Boolean).join(' ') || meter.name || '';
+    if (label) meterParts.push(cleanMeta(label));
+    if (meter.serial) meterParts.push(`S/N ${cleanMeta(meter.serial)}`);
+    if (meter.firmware) meterParts.push(`FW ${cleanMeta(meter.firmware)}`);
+    if (meter.battery != null) meterParts.push(`battery ${meter.battery}%`);
+    if (meterParts.length) meta.push(`# pedals: ${meterParts.join(' · ')}`);
+    if (recording.zwift) {
+        meta.push(`# zwift: ${cleanMeta(recording.zwift.name || '-')} (id ${recording.zwift.athleteId ?? '-'})`);
+    }
     const lines = [
+        ...meta,
         't,pedal_power_w,pedal_cadence_rpm,balance_left_pct,zwift_power_w,zwift_heart_rate_bpm,zwift_cadence_rpm,speed_ms,altitude_m,distance_m',
     ];
     for (const sample of recording.samples) {
@@ -516,14 +537,23 @@ export function createRecordingStore() {
     return new MemoryRecordingStore();
 }
 
-function defaultName(now) {
+function meterLabel(info) {
+    if (!info) return '';
+    const label = [info.maker, info.model].filter(Boolean).join(' ') || info.name || '';
+    return String(label).trim().slice(0, 28);
+}
+
+function defaultName(now, meterInfo) {
+    let base;
     try {
-        return `Dualrecording ${new Intl.DateTimeFormat('de-DE', {
+        base = `Dualrecording ${new Intl.DateTimeFormat('de-DE', {
             day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
         }).format(new Date(now))}`;
     } catch {
-        return `Dualrecording ${new Date(now).toISOString()}`;
+        base = `Dualrecording ${new Date(now).toISOString()}`;
     }
+    const label = meterLabel(meterInfo);
+    return label ? `${base} (${label})` : base;
 }
 
 function makeId() {
@@ -746,7 +776,7 @@ export class DualRecorder {
         this.recording = {
             version: 1,
             id: this.idFn(),
-            name: name?.trim() || defaultName(now),
+            name: name?.trim() || defaultName(now, this.meter?.info),
             startedAt: now,
             endedAt: null,
             durationS: 0,

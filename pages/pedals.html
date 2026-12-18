@@ -165,6 +165,16 @@
                 min-height: 1.3em;
                 word-break: break-word;
             }
+            .device-info {
+                font-size: 0.74em;
+                opacity: 0.88;
+                line-height: 1.4;
+                margin: 0.15em 0 0.3em;
+                word-break: break-word;
+            }
+            .device-info:empty {
+                display: none;
+            }
             .recording-summary {
                 font-size: 0.8em;
                 opacity: 0.93;
@@ -438,6 +448,7 @@
                     <span class="grow">Recording · <span id="recordingChartName"></span></span>
                     <div class="std button chart-btn" data-action="expand" data-target="recordingChartPanel" title="Enlarge chart"><ms id="expandRecordingMs">open_in_full</ms></div>
                 </div>
+                <div id="recordingDeviceInfo" class="device-info"></div>
                 <div id="recordingChart" class="chart recording"></div>
                 <div id="recordingSummary" class="recording-summary"></div>
                 <div id="recordingChecks" class="checks-wrap"></div>

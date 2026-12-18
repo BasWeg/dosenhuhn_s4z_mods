@@ -308,12 +308,38 @@ function renderLiveChart(snap, force = false) {
     }, {lazyUpdate: true});
 }
 
+function pedalInfoText(info) {
+    if (!info) return '';
+    const parts = [];
+    const label = [info.maker, info.model].filter(Boolean).join(' ') || info.name || '';
+    if (label) parts.push(label);
+    if (info.name && !label.includes(info.name)) parts.push(info.name);
+    if (info.serial) parts.push(`S/N ${info.serial}`);
+    if (info.firmware) parts.push(`FW ${info.firmware}`);
+    if (info.hardware) parts.push(`HW ${info.hardware}`);
+    if (info.software) parts.push(`SW ${info.software}`);
+    if (info.battery != null) parts.push(`Battery ${info.battery}%`);
+    return parts.join(' · ');
+}
+
+function recordingDeviceInfoText(recording) {
+    const parts = [];
+    const pedal = pedalInfoText(recording.meter);
+    if (pedal) parts.push(`Pedals: ${pedal}`);
+    if (recording.zwift) {
+        const zw = recording.zwift;
+        parts.push(`Zwift: ${zw.name || '-'}${zw.athleteId != null ? ` (ID ${zw.athleteId})` : ''}`);
+    }
+    return parts.join('  |  ');
+}
+
 function showRecordingChart(recording) {
     if (!recording) return;
     shownRecording = recording;
     const panel = byId('recordingChartPanel');
     panel.style.display = '';
     setText(byId('recordingChartName'), recording.name || '');
+    setText(byId('recordingDeviceInfo'), recordingDeviceInfoText(recording));
     if (!recordingChart) {
         recordingChart = echarts.init(byId('recordingChart'), 'sauce', {renderer: 'svg'});
     }
